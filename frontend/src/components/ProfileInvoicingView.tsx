@@ -499,7 +499,6 @@ export const ProfileInvoicingView: React.FC<ProfileInvoicingViewProps> = ({
             setMonthYear(m);
             onMonthChange?.(m);
           }}
-          onOwnerChange={setSelectedOwnerCode}
           initialExcelTab={initialExcelTab}
           headerRight={
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>

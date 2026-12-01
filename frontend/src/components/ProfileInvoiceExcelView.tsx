@@ -133,6 +133,23 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
   }, [activeExcelTab]);
 
   const executeTabChange = (newTab: ExcelSubTab) => {
+    if (newTab !== 'email') {
+      setEmailSelectedCodes(null);
+      setEmailSelectedRows(null);
+    }
+    if (newTab === 'sheet' && activeExcelTab !== 'sheet') {
+      setSelectedOwnerCode('');
+      setData(null);
+      setError(null);
+      setEditingCell(null);
+      setSelectedCell(null);
+      setSelectedRowIdx(null);
+      setSelectedRowIndices(new Set());
+      setProcessMsg(null);
+      setActionMsg(null);
+      setPendingRowUpdates(new Map());
+      setPendingProjectUpdates(new Map());
+    }
     setActiveExcelTab(newTab);
   };
 
@@ -1445,7 +1462,7 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
         <div style={{ display: activeExcelTab === 'audit' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
           <ProfileInvoiceAuditTab
             groupOwners={postedOwners}
-            initialOwnerCode={selectedOwnerCode}
+            initialOwnerCode=""
             initialMonth={cleanMonth}
             onViewInExcel={handleViewProcessedInExcel}
           />
@@ -1456,7 +1473,7 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
         <div style={{ display: activeExcelTab === 'total-invoices' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
           <ProfileTotalInvoicesTab
             groupOwners={postedOwners.length > 0 ? postedOwners : _groupOwners}
-            initialOwnerCode={selectedOwnerCode}
+            initialOwnerCode=""
             initialMonth={cleanMonth}
             onViewInExcel={handleViewProcessedInExcel}
           />
@@ -1488,9 +1505,15 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
         <div style={{ display: (activeExcelTab === 'processed' || activeExcelTab === 'email') ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
           <ProfileInvoiceProcessedTab
             groupOwners={postedOwners.length > 0 ? postedOwners : _groupOwners}
-            initialOwnerCode={emailSelectedCodes ? selectedOwnerCode : ""}
+            initialOwnerCode=""
+            composeOwnerCode={activeExcelTab === 'email' && emailSelectedCodes ? selectedOwnerCode : ''}
             initialMonth={cleanMonth}
             initialComposing={activeExcelTab === 'email'}
+            onBackFromCompose={() => {
+              setEmailSelectedCodes(null);
+              setEmailSelectedRows(null);
+              setActiveExcelTab('processed');
+            }}
             onRefreshUnprocessed={() => {
               setUnprocessedRefreshKey(k => k + 1);
               fetchUnprocessedOwners();

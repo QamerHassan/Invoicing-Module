@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Archive, RefreshCw, AlertTriangle, CheckCircle, RotateCcw, Eye, Mail, ArrowLeft } from 'lucide-react';
 import { api } from '../api/client';
 import type { ProfileGroupOwnerDto, ProfileInvoiceProcessedProfileDto } from '../types';
@@ -9,8 +9,10 @@ import { ProfileInvoiceEmailTab } from './ProfileInvoiceEmailTab';
 interface Props {
   groupOwners: ProfileGroupOwnerDto[];
   initialOwnerCode?: number | '';
+  composeOwnerCode?: number | '';
   initialMonth?: string;
   initialComposing?: boolean;
+  onBackFromCompose?: () => void;
   onRefreshUnprocessed?: () => void;
   onViewInExcel?: (ownerCode: number, month: string) => void;
 }
@@ -21,8 +23,10 @@ const processedProfilesCache = new Map<string, ProfileInvoiceProcessedProfileDto
 export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
   groupOwners,
   initialOwnerCode,
+  composeOwnerCode,
   initialMonth,
   initialComposing,
+  onBackFromCompose,
   onRefreshUnprocessed,
   onViewInExcel
 }) => {
@@ -42,9 +46,11 @@ export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [selectedOwnerCodes, setSelectedOwnerCodes] = useState<Set<number>>(new Set());
 
-  // Email compose state
-  const [emailComposing, setEmailComposing] = useState(Boolean(initialComposing && initialOwnerCode));
-  const [emailOwnerCode, setEmailOwnerCode] = useState<number | ''>(initialComposing && initialOwnerCode ? initialOwnerCode : '');
+  // Email compose state (independent of processed list ownerCode filter)
+  const initialComposeTarget = composeOwnerCode || initialOwnerCode || '';
+  const [emailComposing, setEmailComposing] = useState(Boolean(initialComposing && initialComposeTarget));
+  const [emailOwnerCode, setEmailOwnerCode] = useState<number | ''>(initialComposing && initialComposeTarget ? initialComposeTarget : '');
+  const prevInitialComposingRef = useRef<boolean>(Boolean(initialComposing));
 
   const getEmailedOwnersMap = useCallback((): Record<string, { emailedAt: string; toEmail?: string }> => {
     // Build emailed map from API data (profiles already loaded)
@@ -69,12 +75,22 @@ export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
 
   // Sync with parent props
   useEffect(() => {
-    if (initialOwnerCode !== undefined) setOwnerCode(initialOwnerCode);
-    if (initialComposing && initialOwnerCode) {
-      setEmailComposing(true);
-      setEmailOwnerCode(initialOwnerCode);
+    if (initialOwnerCode !== undefined && initialOwnerCode !== '') {
+      setOwnerCode(initialOwnerCode);
     }
-  }, [initialOwnerCode, initialComposing]);
+  }, [initialOwnerCode]);
+
+  useEffect(() => {
+    const targetComposeOwner = composeOwnerCode || initialOwnerCode;
+    if (initialComposing && targetComposeOwner) {
+      setEmailComposing(true);
+      setEmailOwnerCode(targetComposeOwner);
+    } else if (prevInitialComposingRef.current && !initialComposing) {
+      setEmailComposing(false);
+      setEmailOwnerCode('');
+    }
+    prevInitialComposingRef.current = Boolean(initialComposing);
+  }, [composeOwnerCode, initialOwnerCode, initialComposing]);
   useEffect(() => {
     if (initialMonth) setMonth(initialMonth);
   }, [initialMonth]);
@@ -231,6 +247,7 @@ export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
             onClick={() => {
               setEmailComposing(false);
               setEmailOwnerCode('');
+              onBackFromCompose?.();
               // Force refresh so is_emailed updates immediately
               processedProfilesCache.delete(cacheKey);
               load(true);
@@ -262,6 +279,7 @@ export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
           onBackToList={() => {
             setEmailComposing(false);
             setEmailOwnerCode('');
+            onBackFromCompose?.();
             // Force refresh so is_emailed updates immediately
             processedProfilesCache.delete(cacheKey);
             load(true);
@@ -269,6 +287,7 @@ export const ProfileInvoiceProcessedTab: React.FC<Props> = ({
           onNavigateToUnprocessed={(targetOwner, targetMonth) => {
             setEmailComposing(false);
             setEmailOwnerCode('');
+            onBackFromCompose?.();
             if (targetOwner && onViewInExcel) {
               onViewInExcel(targetOwner, targetMonth || cleanMonth);
             }
