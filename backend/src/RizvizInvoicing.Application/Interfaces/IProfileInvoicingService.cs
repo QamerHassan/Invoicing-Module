@@ -159,4 +159,29 @@ public interface IProfileInvoicingService
     Task MarkInvoicesEmailedAsync(
         List<long>? codes, int? groupOwnerCode, string? month, string toEmail,
         string username, CancellationToken ct = default);
+
+    /// <summary>
+    /// Retrieve saved profile payment invoice rows from dbo.Profile_payment_invoices.
+    /// </summary>
+    Task<List<ProfilePaymentInvoiceDto>> GetProfilePaymentInvoicesAsync(
+        string? month = null, int? prfgrpOwnCode = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Save (insert/update) payment entries in dbo.Profile_payment_invoices using NumberControl ('PAY').
+    /// Generates activity_code as 'INV-{PrfgrpOwnCode}-{MonthYear}'.
+    /// </summary>
+    Task<ProfilePaymentInvoiceSaveResult> SaveProfilePaymentInvoicesAsync(
+        ProfilePaymentInvoiceSaveRequest request, string? username, CancellationToken ct = default);
+
+    /// <summary>
+    /// Delete a saved payment entry from dbo.Profile_payment_invoices by payment_code.
+    /// </summary>
+    Task<(bool Success, string Message)> DeleteProfilePaymentInvoiceAsync(
+        int paymentCode, CancellationToken ct = default);
+
+    /// <summary>
+    /// Build read-only payment vs total invoice running balance report per Profile Group Owner + Month.
+    /// </summary>
+    Task<List<ProfilePaymentReportRowDto>> GetProfilePaymentReportAsync(
+        string? month = null, int? prfgrpOwnCode = null, CancellationToken ct = default);
 }

@@ -671,6 +671,44 @@ export const api = {
       headers: { ...getAuthHeader() }
     });
     return handleResponse<import('../types').ProfileTotalInvoiceDto[]>(res);
+  },
+
+  // Profile Payment Invoices (dbo.Profile_payment_invoices)
+  async getProfilePaymentInvoices(month?: string, prfgrpOwnCode?: number): Promise<import('../types').ProfilePaymentInvoiceDto[]> {
+    const params = new URLSearchParams();
+    if (month) params.append('month', month);
+    if (prfgrpOwnCode) params.append('prfgrpOwnCode', String(prfgrpOwnCode));
+    const res = await fetchWithRetry(`${BASE_URL}/api/profile-invoices/payments?${params}`, {
+      headers: { ...getAuthHeader() }
+    });
+    return handleResponse<import('../types').ProfilePaymentInvoiceDto[]>(res);
+  },
+
+  async saveProfilePaymentInvoices(req: import('../types').ProfilePaymentInvoiceSaveRequest): Promise<import('../types').ProfilePaymentInvoiceSaveResult> {
+    const res = await fetchWithRetry(`${BASE_URL}/api/profile-invoices/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(req)
+    });
+    return handleResponse<import('../types').ProfilePaymentInvoiceSaveResult>(res);
+  },
+
+  async deleteProfilePaymentInvoice(paymentCode: number): Promise<{ success: boolean; message: string }> {
+    const res = await fetchWithRetry(`${BASE_URL}/api/profile-invoices/payments/${paymentCode}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() }
+    });
+    return handleResponse<{ success: boolean; message: string }>(res);
+  },
+
+  async getProfilePaymentReport(month?: string, prfgrpOwnCode?: number): Promise<import('../types').ProfilePaymentReportRowDto[]> {
+    const params = new URLSearchParams();
+    if (month) params.append('month', month);
+    if (prfgrpOwnCode) params.append('prfgrpOwnCode', String(prfgrpOwnCode));
+    const res = await fetchWithRetry(`${BASE_URL}/api/profile-invoices/payments-report?${params}`, {
+      headers: { ...getAuthHeader() }
+    });
+    return handleResponse<import('../types').ProfilePaymentReportRowDto[]>(res);
   }
 };
 

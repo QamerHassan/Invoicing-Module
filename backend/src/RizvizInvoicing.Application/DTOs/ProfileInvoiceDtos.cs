@@ -486,3 +486,64 @@ public class ProfileTotalInvoiceUpsertRequest
     public string? Status { get; set; }
 }
 
+public class ProfilePaymentInvoiceDto
+{
+    public int PaymentCode { get; set; }
+    public int PrfgrpOwnCode { get; set; }
+    public string GroupOwnerName { get; set; } = string.Empty;
+    public string ActivityCode { get; set; } = string.Empty;
+    public string PaymentDate { get; set; } = string.Empty; // yyyy-MM-dd
+    public string MonthYear { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+    public decimal PaymentAmt { get; set; }
+    public int? VendCode { get; set; }
+    public string? VendName { get; set; }
+    public int? Ccy { get; set; }
+    public string? Status { get; set; }
+    public string? Remarks { get; set; }
+    public string InsertBy { get; set; } = string.Empty;
+    public DateTime InsertTime { get; set; }
+    public string? LastModifiedBy { get; set; }
+    public DateTime? LastModifiedTime { get; set; }
+}
+
+public class ProfilePaymentInvoiceSaveItem
+{
+    public int? PaymentCode { get; set; }
+    public int PrfgrpOwnCode { get; set; }
+    public string PaymentDate { get; set; } = string.Empty; // yyyy-MM-dd
+    public string MonthYear { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+    public decimal PaymentAmt { get; set; }
+    public int? VendCode { get; set; }
+    public string? Remarks { get; set; }
+}
+
+public class ProfilePaymentInvoiceSaveRequest
+{
+    public List<ProfilePaymentInvoiceSaveItem> Items { get; set; } = new();
+}
+
+public class ProfilePaymentInvoiceSaveResult
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public int SavedCount { get; set; }
+    public List<ProfilePaymentInvoiceDto> SavedRows { get; set; } = new();
+}
+
+public class ProfilePaymentReportRowDto
+{
+    public int PaymentCode { get; set; }
+    public int PrfgrpOwnCode { get; set; }
+    public string GroupOwnerName { get; set; } = string.Empty;
+    public bool ShowOwnerName { get; set; }
+    public string MonthYear { get; set; } = string.Empty;
+    public decimal? InvoiceAmount { get; set; } // Shown on first payment row per (Owner, Month); null on subsequent rows
+    public decimal PaymentAmount { get; set; }
+    public decimal Balance { get; set; }
+    public string PaymentDate { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+}
+
+

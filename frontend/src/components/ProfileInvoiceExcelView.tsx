@@ -14,7 +14,8 @@ import {
   Users,
   Save,
   Pencil,
-  Receipt
+  Receipt,
+  CreditCard
 } from 'lucide-react';
 import { api } from '../api/client';
 import { LoadingIndicator } from './LoadingIndicator';
@@ -23,6 +24,7 @@ import { ProfileInvoiceUnprocessedTab } from './ProfileInvoiceUnprocessedTab';
 import { ProfileInvoiceToBeDiscussedTab } from './ProfileInvoiceToBeDiscussedTab';
 import { ProfileInvoiceProcessedTab } from './ProfileInvoiceProcessedTab';
 import { ProfileTotalInvoicesTab } from './ProfileTotalInvoicesTab';
+import { ProfilePaymentsTab } from './ProfilePaymentsTab';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
 import type { 
   ProfileGroupOwnerDto, 
@@ -71,11 +73,11 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
   } | null>(null);
   const [selectedCell, setSelectedCell] = useState<{ rowIdx: number; colKey: string } | null>(null);
   const [hasConfirmedFinalized, setHasConfirmedFinalized] = useState<boolean>(false);
-  type ExcelSubTab = 'sheet' | 'audit' | 'unprocessed' | 'discussed' | 'email' | 'processed' | 'total-invoices';
+  type ExcelSubTab = 'sheet' | 'audit' | 'unprocessed' | 'discussed' | 'email' | 'processed' | 'total-invoices' | 'payments';
   const [activeExcelTab, setActiveExcelTab] = useState<ExcelSubTab>(() => {
     if (initialExcelTab) return initialExcelTab;
     const saved = localStorage.getItem('profileInvoice_activeExcelTab');
-    if (saved && ['sheet', 'audit', 'unprocessed', 'discussed', 'email', 'processed', 'total-invoices'].includes(saved)) {
+    if (saved && ['sheet', 'audit', 'unprocessed', 'discussed', 'email', 'processed', 'total-invoices', 'payments'].includes(saved)) {
       return saved as ExcelSubTab;
     }
     return 'sheet';
@@ -1448,6 +1450,31 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
             <Receipt size={14} style={{ flexShrink: 0 }} />
             <span>Total Invoices</span>
           </button>
+
+          <button
+            onClick={() => handleTabChange('payments')}
+            className="compact-tab-btn"
+            style={{
+              height: '32px',
+              padding: '0 0.75rem',
+              fontSize: '0.82rem',
+              fontWeight: activeExcelTab === 'payments' ? 800 : 700,
+              borderRadius: '6px',
+              border: activeExcelTab === 'payments' ? '1.5px solid #3730a3' : '1.5px solid rgba(100, 116, 139, 0.35)',
+              background: activeExcelTab === 'payments' ? 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)' : 'var(--bg-surface)',
+              color: activeExcelTab === 'payments' ? '#ffffff' : 'var(--text-main)',
+              boxShadow: activeExcelTab === 'payments' ? '0 2px 6px rgba(79, 70, 229, 0.35)' : '0 1px 2px rgba(0, 0, 0, 0.04)',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem'
+            }}
+          >
+            <CreditCard size={14} style={{ flexShrink: 0 }} />
+            <span>Payments</span>
+          </button>
         </div>
 
         {/* Right Side: Month dropdown + Profile Invoicing button */}
@@ -1476,6 +1503,15 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
             initialOwnerCode=""
             initialMonth={cleanMonth}
             onViewInExcel={handleViewProcessedInExcel}
+          />
+        </div>
+      )}
+
+      {visitedTabs.has('payments') && (
+        <div style={{ display: activeExcelTab === 'payments' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
+          <ProfilePaymentsTab
+            groupOwners={allOwners.length > 0 ? allOwners : (postedOwners.length > 0 ? postedOwners : _groupOwners)}
+            initialMonth={cleanMonth}
           />
         </div>
       )}

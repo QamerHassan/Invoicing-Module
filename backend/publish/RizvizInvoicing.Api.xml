@@ -281,5 +281,25 @@
             Get saved total invoices per Profile Group Owner from dbo.profile_total_invoices.
             </summary>
         </member>
+        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.GetPayments(System.String,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+            <summary>
+            Retrieve saved payment records from dbo.Profile_payment_invoices.
+            </summary>
+        </member>
+        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.SavePayments(RizvizInvoicing.Application.DTOs.ProfilePaymentInvoiceSaveRequest,System.Threading.CancellationToken)">
+            <summary>
+            Save (insert/update) payment records into dbo.Profile_payment_invoices using NumberControl ('PAY').
+            </summary>
+        </member>
+        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.DeletePayment(System.Int32,System.Threading.CancellationToken)">
+            <summary>
+            Delete a saved payment record from dbo.Profile_payment_invoices.
+            </summary>
+        </member>
+        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.GetPaymentsReport(System.String,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+            <summary>
+            Retrieve read-only payment vs total invoice running balance report.
+            </summary>
+        </member>
     </members>
 </doc>

@@ -865,6 +865,70 @@ public class ProfileInvoicesController : ControllerBase
         return Ok(list);
     }
 
+    /// <summary>
+    /// Retrieve saved payment records from dbo.Profile_payment_invoices.
+    /// </summary>
+    [HttpGet("payments")]
+    [ProducesResponseType(typeof(List<ProfilePaymentInvoiceDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPayments(
+        [FromQuery] string? month = null,
+        [FromQuery] int? prfgrpOwnCode = null,
+        CancellationToken ct = default)
+    {
+        var list = await _profileInvoicingService.GetProfilePaymentInvoicesAsync(month, prfgrpOwnCode, ct);
+        return Ok(list);
+    }
+
+    /// <summary>
+    /// Save (insert/update) payment records into dbo.Profile_payment_invoices using NumberControl ('PAY').
+    /// </summary>
+    [HttpPost("payments")]
+    [ProducesResponseType(typeof(ProfilePaymentInvoiceSaveResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SavePayments(
+        [FromBody] ProfilePaymentInvoiceSaveRequest request,
+        CancellationToken ct = default)
+    {
+        if (request?.Items == null || request.Items.Count == 0)
+            return BadRequest(new { message = "At least one payment row is required." });
+
+        string username = User?.Identity?.Name ?? "System";
+        var result = await _profileInvoicingService.SaveProfilePaymentInvoicesAsync(request, username, ct);
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Delete a saved payment record from dbo.Profile_payment_invoices.
+    /// </summary>
+    [HttpDelete("payments/{paymentCode:int}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> DeletePayment(int paymentCode, CancellationToken ct = default)
+    {
+        var result = await _profileInvoicingService.DeleteProfilePaymentInvoiceAsync(paymentCode, ct);
+        if (!result.Success)
+            return BadRequest(new { message = result.Message });
+
+        return Ok(new { success = true, message = result.Message });
+    }
+
+    /// <summary>
+    /// Retrieve read-only payment vs total invoice running balance report.
+    /// </summary>
+    [HttpGet("payments-report")]
+    [ProducesResponseType(typeof(List<ProfilePaymentReportRowDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPaymentsReport(
+        [FromQuery] string? month = null,
+        [FromQuery] int? prfgrpOwnCode = null,
+        CancellationToken ct = default)
+    {
+        var report = await _profileInvoicingService.GetProfilePaymentReportAsync(month, prfgrpOwnCode, ct);
+        return Ok(report);
+    }
+
     private int? GetCurrentUserId()
     {
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier);

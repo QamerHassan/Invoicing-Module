@@ -5393,4 +5393,514 @@ public class ProfileInvoicingService : IProfileInvoicingService
             await cmd.ExecuteNonQueryAsync(ct);
         }
     }
+
+    // ── Profile Payment Invoices (dbo.Profile_payment_invoices) ─────────────
+
+    private static int ParseOwnerCodeFromActivityCode(string? activityCode)
+    {
+        if (string.IsNullOrWhiteSpace(activityCode)) return 0;
+        var trimmed = activityCode.Trim();
+        if (trimmed.StartsWith("INV-", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = trimmed.Split('-', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && int.TryParse(parts[1], out int parsed))
+                return parsed;
+        }
+        return int.TryParse(trimmed, out int direct) ? direct : 0;
+    }
+
+    public async Task<List<ProfilePaymentInvoiceDto>> GetProfilePaymentInvoicesAsync(
+        string? month = null, int? prfgrpOwnCode = null, CancellationToken ct = default)
+    {
+        var list = new List<ProfilePaymentInvoiceDto>();
+        string cleanMonth = (month ?? "").Trim().Replace("-", "").ToUpperInvariant();
+
+        var conn = _db.Database.GetDbConnection();
+        if (conn.State != ConnectionState.Open)
+            await conn.OpenAsync(ct);
+
+        await EnsureProfileLookupsCachedAsync(conn, ct);
+        var ownersMap = _cachedOwners ?? new();
+
+        using var cmd = conn.CreateCommand();
+        string sql = @"
+            SELECT
+                p.payment_code,
+                p.payment_date,
+                RTRIM(p.month_year) AS month_year,
+                p.detail,
+                ISNULL(p.payment_amt, 0) AS payment_amt,
+                p.vend_code,
+                RTRIM(ISNULL(v.vend_name, '')) AS vend_name,
+                CAST(p.activity_code AS VARCHAR(50)) AS activity_code,
+                p.ccy,
+                RTRIM(ISNULL(p.status, '')) AS status,
+                p.remarks,
+                RTRIM(p.insert_by) AS insert_by,
+                p.insert_time,
+                p.last_modified_by,
+                p.last_modified_time,
+                p.prfgrp_owner
+            FROM dbo.Profile_payment_invoices p
+            LEFT JOIN setups.vendors v ON v.vend_code = p.vend_code
+            WHERE 1 = 1";
+
+        if (!string.IsNullOrWhiteSpace(cleanMonth))
+        {
+            sql += " AND (REPLACE(RTRIM(p.month_year), '-', '') = @m OR RTRIM(p.month_year) = @m)";
+            cmd.Parameters.Add(Param("@m", cleanMonth));
+        }
+
+        sql += " ORDER BY p.payment_date DESC, p.payment_code DESC";
+        cmd.CommandText = sql;
+
+        using var rdr = await cmd.ExecuteReaderAsync(ct);
+        while (await rdr.ReadAsync(ct))
+        {
+            string actCode = rdr.IsDBNull(7) ? "" : rdr.GetString(7).Trim();
+            int dbGrpOwner = rdr.IsDBNull(15) ? 0 : rdr.GetInt32(15);
+            int ownerCode = dbGrpOwner > 0 ? dbGrpOwner : ParseOwnerCodeFromActivityCode(actCode);
+
+            if (prfgrpOwnCode.HasValue && prfgrpOwnCode.Value > 0 && ownerCode != prfgrpOwnCode.Value)
+                continue;
+
+            string ownerName = ownerCode > 0 && ownersMap.TryGetValue(ownerCode, out var ownerInfo)
+                ? ownerInfo.Name
+                : (ownerCode > 0 ? $"Owner #{ownerCode}" : "");
+
+            DateTime payDate = rdr.IsDBNull(1) ? DateTime.Today : rdr.GetDateTime(1);
+
+            list.Add(new ProfilePaymentInvoiceDto
+            {
+                PaymentCode = rdr.GetInt32(0),
+                PrfgrpOwnCode = ownerCode,
+                GroupOwnerName = ownerName,
+                ActivityCode = actCode,
+                PaymentDate = payDate.ToString("yyyy-MM-dd"),
+                MonthYear = rdr.IsDBNull(2) ? "" : rdr.GetString(2).Trim(),
+                Detail = rdr.IsDBNull(3) ? "" : rdr.GetString(3).Trim(),
+                PaymentAmt = rdr.IsDBNull(4) ? 0m : rdr.GetDecimal(4),
+                VendCode = rdr.IsDBNull(5) ? null : rdr.GetInt32(5),
+                VendName = rdr.IsDBNull(6) ? null : rdr.GetString(6).Trim(),
+                Ccy = rdr.IsDBNull(8) ? null : rdr.GetInt32(8),
+                Status = rdr.IsDBNull(9) ? null : rdr.GetString(9).Trim(),
+                Remarks = rdr.IsDBNull(10) ? null : rdr.GetString(10).Trim(),
+                InsertBy = rdr.IsDBNull(11) ? "" : rdr.GetString(11).Trim(),
+                InsertTime = rdr.IsDBNull(12) ? DateTime.Now : rdr.GetDateTime(12),
+                LastModifiedBy = rdr.IsDBNull(13) ? null : rdr.GetString(13).Trim(),
+                LastModifiedTime = rdr.IsDBNull(14) ? null : rdr.GetDateTime(14)
+            });
+        }
+
+        return list;
+    }
+
+    public async Task<ProfilePaymentInvoiceSaveResult> SaveProfilePaymentInvoicesAsync(
+        ProfilePaymentInvoiceSaveRequest request, string? username, CancellationToken ct = default)
+    {
+        if (request?.Items == null || request.Items.Count == 0)
+            return new ProfilePaymentInvoiceSaveResult { Success = false, Message = "No payment rows to save." };
+
+        string insertUser = !string.IsNullOrWhiteSpace(username) ? username.Trim() : "Admin";
+        if (insertUser.Length > 20) insertUser = insertUser.Substring(0, 20);
+        string modUser = !string.IsNullOrWhiteSpace(username) ? username.Trim() : "Admin";
+        if (modUser.Length > 50) modUser = modUser.Substring(0, 50);
+
+        var conn = _db.Database.GetDbConnection();
+        if (conn.State != ConnectionState.Open)
+            await conn.OpenAsync(ct);
+
+        await EnsureProfileLookupsCachedAsync(conn, ct);
+        var ownersMap = _cachedOwners ?? new();
+
+        using var tx = await conn.BeginTransactionAsync(ct);
+        try
+        {
+            // Keep NumberControl ('PAY') synchronized with existing max payment_code
+            using (var syncCmd = conn.CreateCommand())
+            {
+                syncCmd.Transaction = tx;
+                syncCmd.CommandText = @"
+                    IF NOT EXISTS (SELECT 1 FROM dbo.NumberControl WITH (UPDLOCK, HOLDLOCK) WHERE StageName = 'PAY')
+                        INSERT INTO dbo.NumberControl (StageName, LastNo)
+                        VALUES ('PAY', (SELECT ISNULL(MAX(payment_code), 0) FROM dbo.Profile_payment_invoices));
+                    ELSE
+                        UPDATE dbo.NumberControl WITH (UPDLOCK, ROWLOCK)
+                        SET LastNo = (SELECT ISNULL(MAX(payment_code), 0) FROM dbo.Profile_payment_invoices)
+                        WHERE StageName = 'PAY'
+                          AND LastNo < (SELECT ISNULL(MAX(payment_code), 0) FROM dbo.Profile_payment_invoices);";
+                await syncCmd.ExecuteNonQueryAsync(ct);
+            }
+
+            int savedCount = 0;
+            var savedRows = new List<ProfilePaymentInvoiceDto>();
+
+            foreach (var item in request.Items)
+            {
+                if (item.PrfgrpOwnCode <= 0)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ProfilePaymentInvoiceSaveResult { Success = false, Message = "Valid Profile Group Owner is required for every payment row." };
+                }
+
+                string cleanMonth = (item.MonthYear ?? "").Trim().Replace("-", "").ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(cleanMonth))
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ProfilePaymentInvoiceSaveResult { Success = false, Message = "Month Year is required for every payment row." };
+                }
+                if (cleanMonth.Length > 7) cleanMonth = cleanMonth.Substring(0, 7);
+
+                if (item.PaymentAmt <= 0)
+                {
+                    await tx.RollbackAsync(ct);
+                    return new ProfilePaymentInvoiceSaveResult { Success = false, Message = "Payment Amount must be greater than 0." };
+                }
+
+                DateTime payDate = DateTime.Today;
+                if (!string.IsNullOrWhiteSpace(item.PaymentDate) && DateTime.TryParse(item.PaymentDate, out var parsedDate))
+                    payDate = parsedDate.Date;
+
+                string detail = (item.Detail ?? "").Trim();
+                if (detail.Length > 300) detail = detail.Substring(0, 300);
+
+                string? remarks = string.IsNullOrWhiteSpace(item.Remarks) ? null : item.Remarks.Trim();
+                if (remarks != null && remarks.Length > 300) remarks = remarks.Substring(0, 300);
+
+                string activityCode = $"INV-{item.PrfgrpOwnCode}-{cleanMonth}";
+
+                int paymentCode;
+                if (item.PaymentCode.HasValue && item.PaymentCode.Value > 0)
+                {
+                    paymentCode = item.PaymentCode.Value;
+                    using var updCmd = conn.CreateCommand();
+                    updCmd.Transaction = tx;
+                    updCmd.CommandText = @"
+                        UPDATE dbo.Profile_payment_invoices
+                        SET payment_date = @pdate,
+                            month_year = @myear,
+                            detail = @detail,
+                            payment_amt = @amt,
+                            vend_code = @vend,
+                            activity_code = @act,
+                            prfgrp_owner = @grpOwn,
+                            remarks = @remarks,
+                            last_modified_by = @modUser,
+                            last_modified_time = GETDATE()
+                        WHERE payment_code = @pcode";
+                    updCmd.Parameters.Add(Param("@pdate", payDate));
+                    updCmd.Parameters.Add(Param("@myear", cleanMonth));
+                    updCmd.Parameters.Add(Param("@detail", detail));
+                    updCmd.Parameters.Add(Param("@amt", item.PaymentAmt));
+                    updCmd.Parameters.Add(ParamOrNull("@vend", item.VendCode));
+                    updCmd.Parameters.Add(Param("@act", activityCode));
+                    updCmd.Parameters.Add(Param("@grpOwn", item.PrfgrpOwnCode));
+                    updCmd.Parameters.Add(ParamOrNull("@remarks", remarks));
+                    updCmd.Parameters.Add(Param("@modUser", modUser));
+                    updCmd.Parameters.Add(Param("@pcode", paymentCode));
+                    await updCmd.ExecuteNonQueryAsync(ct);
+                }
+                else
+                {
+                    // Allocate next running PK from dbo.NumberControl ('PAY')
+                    using (var seqCmd = conn.CreateCommand())
+                    {
+                        seqCmd.Transaction = tx;
+                        seqCmd.CommandText = @"
+                            UPDATE dbo.NumberControl WITH (UPDLOCK, ROWLOCK)
+                            SET LastNo = LastNo + 1
+                            OUTPUT INSERTED.LastNo
+                            WHERE StageName = 'PAY';";
+                        var seqObj = await seqCmd.ExecuteScalarAsync(ct);
+                        paymentCode = Convert.ToInt32(seqObj);
+                    }
+
+                    using var insCmd = conn.CreateCommand();
+                    insCmd.Transaction = tx;
+                    insCmd.CommandText = @"
+                        INSERT INTO dbo.Profile_payment_invoices
+                        (
+                            payment_code,
+                            payment_date,
+                            month_year,
+                            detail,
+                            payment_amt,
+                            vend_code,
+                            activity_code,
+                            prfgrp_owner,
+                            ccy,
+                            exchange_rate,
+                            status,
+                            remarks,
+                            insert_by,
+                            insert_time,
+                            last_modified_by,
+                            last_modified_time
+                        )
+                        VALUES
+                        (
+                            @pcode,
+                            @pdate,
+                            @myear,
+                            @detail,
+                            @amt,
+                            @vend,
+                            @act,
+                            @grpOwn,
+                            2,
+                            NULL,
+                            'P',
+                            @remarks,
+                            @insUser,
+                            GETDATE(),
+                            @modUser,
+                            GETDATE()
+                        );";
+                    insCmd.Parameters.Add(Param("@pcode", paymentCode));
+                    insCmd.Parameters.Add(Param("@pdate", payDate));
+                    insCmd.Parameters.Add(Param("@myear", cleanMonth));
+                    insCmd.Parameters.Add(Param("@detail", detail));
+                    insCmd.Parameters.Add(Param("@amt", item.PaymentAmt));
+                    insCmd.Parameters.Add(ParamOrNull("@vend", item.VendCode));
+                    insCmd.Parameters.Add(Param("@act", activityCode));
+                    insCmd.Parameters.Add(Param("@grpOwn", item.PrfgrpOwnCode));
+                    insCmd.Parameters.Add(ParamOrNull("@remarks", remarks));
+                    insCmd.Parameters.Add(Param("@insUser", insertUser));
+                    insCmd.Parameters.Add(Param("@modUser", modUser));
+                    await insCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                savedCount++;
+                string ownerName = ownersMap.TryGetValue(item.PrfgrpOwnCode, out var ownerInfo)
+                    ? ownerInfo.Name
+                    : $"Owner #{item.PrfgrpOwnCode}";
+
+                savedRows.Add(new ProfilePaymentInvoiceDto
+                {
+                    PaymentCode = paymentCode,
+                    PrfgrpOwnCode = item.PrfgrpOwnCode,
+                    GroupOwnerName = ownerName,
+                    ActivityCode = activityCode,
+                    PaymentDate = payDate.ToString("yyyy-MM-dd"),
+                    MonthYear = cleanMonth,
+                    Detail = detail,
+                    PaymentAmt = item.PaymentAmt,
+                    VendCode = item.VendCode,
+                    Ccy = 2,
+                    Status = "P",
+                    Remarks = remarks,
+                    InsertBy = insertUser,
+                    InsertTime = DateTime.Now,
+                    LastModifiedBy = modUser,
+                    LastModifiedTime = DateTime.Now
+                });
+            }
+
+            await tx.CommitAsync(ct);
+            return new ProfilePaymentInvoiceSaveResult
+            {
+                Success = true,
+                Message = $"{savedCount} payment record(s) saved successfully.",
+                SavedCount = savedCount,
+                SavedRows = savedRows
+            };
+        }
+        catch (SqlException sqlEx) when (sqlEx.Number == 245 || sqlEx.Message.Contains("converting the varchar value", StringComparison.OrdinalIgnoreCase))
+        {
+            await tx.RollbackAsync(ct);
+            return new ProfilePaymentInvoiceSaveResult
+            {
+                Success = false,
+                Message = "Database column dbo.Profile_payment_invoices.activity_code is currently INT and cannot store 'INV-<OwnerCode>-<Month>'. Please run in SSMS: ALTER TABLE dbo.Profile_payment_invoices ALTER COLUMN activity_code VARCHAR(50) NULL;"
+            };
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync(ct);
+            return new ProfilePaymentInvoiceSaveResult
+            {
+                Success = false,
+                Message = $"Failed to save payment records: {ex.Message}"
+            };
+        }
+    }
+
+    public async Task<(bool Success, string Message)> DeleteProfilePaymentInvoiceAsync(
+        int paymentCode, CancellationToken ct = default)
+    {
+        if (paymentCode <= 0)
+            return (false, "Invalid payment code.");
+
+        var conn = _db.Database.GetDbConnection();
+        if (conn.State != ConnectionState.Open)
+            await conn.OpenAsync(ct);
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM dbo.Profile_payment_invoices WHERE payment_code = @pcode";
+        cmd.Parameters.Add(Param("@pcode", paymentCode));
+        int affected = await cmd.ExecuteNonQueryAsync(ct);
+        if (affected == 0)
+            return (false, $"Payment #{paymentCode} not found.");
+
+        return (true, $"Payment #{paymentCode} deleted.");
+    }
+
+    private static int GetMonthChronologicalSortKey(string? monthYear)
+    {
+        if (string.IsNullOrWhiteSpace(monthYear)) return 0;
+        var clean = monthYear.Trim().Replace("-", "").ToUpperInvariant();
+        if (clean.Length < 5) return 0;
+        string mon = clean.Substring(0, 3);
+        int m = mon switch
+        {
+            "JAN" => 1, "FEB" => 2, "MAR" => 3, "APR" => 4,
+            "MAY" => 5, "JUN" => 6, "JUL" => 7, "AUG" => 8,
+            "SEP" => 9, "OCT" => 10, "NOV" => 11, "DEC" => 12,
+            _ => 0
+        };
+        if (m == 0) return 0;
+        if (int.TryParse(clean.Substring(3), out int yy))
+        {
+            int fullYear = yy < 100 ? 2000 + yy : yy;
+            return fullYear * 100 + m;
+        }
+        return 0;
+    }
+
+    public async Task<List<ProfilePaymentReportRowDto>> GetProfilePaymentReportAsync(
+        string? month = null, int? prfgrpOwnCode = null, CancellationToken ct = default)
+    {
+        string cleanFilterMonth = (month ?? "").Trim().Replace("-", "").ToUpperInvariant();
+
+        var conn = _db.Database.GetDbConnection();
+        if (conn.State != ConnectionState.Open)
+            await conn.OpenAsync(ct);
+
+        await EnsureProfileLookupsCachedAsync(conn, ct);
+        var ownersMap = _cachedOwners ?? new();
+
+        // 1. Load saved total invoice amounts from dbo.profile_total_invoices
+        var totalsByOwnerMonth = new Dictionary<(int OwnerCode, string Month), decimal>();
+        using (var totCmd = conn.CreateCommand())
+        {
+            totCmd.CommandText = @"
+                SELECT prfgrp_own_code,
+                       REPLACE(RTRIM(invoice_month), '-', '') AS clean_month,
+                       ISNULL(total_invoice_amt, 0) AS total_invoice_amt
+                FROM dbo.profile_total_invoices";
+            using var totRdr = await totCmd.ExecuteReaderAsync(ct);
+            while (await totRdr.ReadAsync(ct))
+            {
+                int oCode = totRdr.IsDBNull(0) ? 0 : totRdr.GetInt32(0);
+                string mStr = totRdr.IsDBNull(1) ? "" : totRdr.GetString(1).Trim().ToUpperInvariant();
+                decimal invAmt = totRdr.IsDBNull(2) ? 0m : totRdr.GetDecimal(2);
+                if (oCode > 0 && !string.IsNullOrEmpty(mStr))
+                {
+                    totalsByOwnerMonth[(oCode, mStr)] = invAmt;
+                }
+            }
+        }
+
+        // 2. Load saved payment records ordered chronologically so running balance deducts cleanly
+        var rawPayments = new List<(int PaymentCode, int OwnerCode, string OwnerName, string Month, DateTime PayDate, decimal Amount, string Detail)>();
+        using (var payCmd = conn.CreateCommand())
+        {
+            string sql = @"
+                SELECT
+                    p.payment_code,
+                    p.prfgrp_owner,
+                    CAST(p.activity_code AS VARCHAR(50)) AS activity_code,
+                    p.payment_date,
+                    REPLACE(RTRIM(p.month_year), '-', '') AS clean_month,
+                    ISNULL(p.payment_amt, 0) AS payment_amt,
+                    ISNULL(p.detail, '') AS detail
+                FROM dbo.Profile_payment_invoices p
+                WHERE 1 = 1";
+
+            if (!string.IsNullOrWhiteSpace(cleanFilterMonth))
+            {
+                sql += " AND (REPLACE(RTRIM(p.month_year), '-', '') = @m OR RTRIM(p.month_year) = @m)";
+                payCmd.Parameters.Add(Param("@m", cleanFilterMonth));
+            }
+
+            sql += " ORDER BY p.payment_date ASC, p.payment_code ASC";
+            payCmd.CommandText = sql;
+
+            using var rdr = await payCmd.ExecuteReaderAsync(ct);
+            while (await rdr.ReadAsync(ct))
+            {
+                int pCode = rdr.GetInt32(0);
+                int dbGrpOwn = rdr.IsDBNull(1) ? 0 : rdr.GetInt32(1);
+                string actCode = rdr.IsDBNull(2) ? "" : rdr.GetString(2).Trim();
+                int ownerCode = dbGrpOwn > 0 ? dbGrpOwn : ParseOwnerCodeFromActivityCode(actCode);
+
+                if (prfgrpOwnCode.HasValue && prfgrpOwnCode.Value > 0 && ownerCode != prfgrpOwnCode.Value)
+                    continue;
+
+                string ownerName = ownerCode > 0 && ownersMap.TryGetValue(ownerCode, out var info)
+                    ? info.Name
+                    : (ownerCode > 0 ? $"Owner #{ownerCode}" : "Unknown");
+
+                DateTime payDate = rdr.IsDBNull(3) ? DateTime.Today : rdr.GetDateTime(3);
+                string mStr = rdr.IsDBNull(4) ? "" : rdr.GetString(4).Trim().ToUpperInvariant();
+                decimal payAmt = rdr.IsDBNull(5) ? 0m : rdr.GetDecimal(5);
+                string detail = rdr.IsDBNull(6) ? "" : rdr.GetString(6).Trim();
+
+                rawPayments.Add((pCode, ownerCode, ownerName, mStr, payDate, payAmt, detail));
+            }
+        }
+
+        // 3. Group by Profile Group Owner -> chronological Month -> Payment Date -> Payment Code
+        var ordered = rawPayments
+            .OrderBy(p => p.OwnerName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.OwnerCode)
+            .ThenBy(p => GetMonthChronologicalSortKey(p.Month))
+            .ThenBy(p => p.Month, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.PayDate)
+            .ThenBy(p => p.PaymentCode)
+            .ToList();
+
+        var report = new List<ProfilePaymentReportRowDto>(ordered.Count);
+        var runningBalanceByOwnerMonth = new Dictionary<(int OwnerCode, string Month), decimal>();
+        int? prevOwnerCode = null;
+
+        foreach (var p in ordered)
+        {
+            bool showOwnerName = prevOwnerCode != p.OwnerCode;
+            prevOwnerCode = p.OwnerCode;
+
+            var key = (p.OwnerCode, p.Month);
+            decimal? displayInvoiceAmt = null;
+            decimal balance;
+
+            if (!runningBalanceByOwnerMonth.TryGetValue(key, out decimal prevBalance))
+            {
+                decimal totalInv = totalsByOwnerMonth.TryGetValue(key, out decimal invVal) ? invVal : 0m;
+                displayInvoiceAmt = totalInv;
+                balance = totalInv - p.Amount;
+            }
+            else
+            {
+                balance = prevBalance - p.Amount;
+            }
+
+            runningBalanceByOwnerMonth[key] = balance;
+
+            report.Add(new ProfilePaymentReportRowDto
+            {
+                PaymentCode = p.PaymentCode,
+                PrfgrpOwnCode = p.OwnerCode,
+                GroupOwnerName = p.OwnerName,
+                ShowOwnerName = showOwnerName,
+                MonthYear = p.Month,
+                InvoiceAmount = displayInvoiceAmt,
+                PaymentAmount = p.Amount,
+                Balance = balance,
+                PaymentDate = p.PayDate.ToString("yyyy-MM-dd"),
+                Detail = p.Detail
+            });
+        }
+
+        return report;
+    }
 }

@@ -519,5 +519,60 @@ export interface ProfileTotalInvoiceUpsertRequest {
   status?: string | null;
 }
 
+export interface ProfilePaymentInvoiceDto {
+  paymentCode: number;
+  prfgrpOwnCode: number;
+  groupOwnerName: string;
+  activityCode: string;
+  paymentDate: string;
+  monthYear: string;
+  detail: string;
+  paymentAmt: number;
+  vendCode?: number | null;
+  vendName?: string | null;
+  ccy?: number | null;
+  status?: string | null;
+  remarks?: string | null;
+  insertBy: string;
+  insertTime: string;
+  lastModifiedBy?: string | null;
+  lastModifiedTime?: string | null;
+}
+
+export interface ProfilePaymentInvoiceSaveItem {
+  paymentCode?: number | null;
+  prfgrpOwnCode: number;
+  paymentDate: string;
+  monthYear: string;
+  detail: string;
+  paymentAmt: number;
+  vendCode?: number | null;
+  remarks?: string | null;
+}
+
+export interface ProfilePaymentInvoiceSaveRequest {
+  items: ProfilePaymentInvoiceSaveItem[];
+}
+
+export interface ProfilePaymentInvoiceSaveResult {
+  success: boolean;
+  message: string;
+  savedCount: number;
+  savedRows: ProfilePaymentInvoiceDto[];
+}
+
+export interface ProfilePaymentReportRowDto {
+  paymentCode: number;
+  prfgrpOwnCode: number;
+  groupOwnerName: string;
+  showOwnerName: boolean;
+  monthYear: string;
+  invoiceAmount?: number | null;
+  paymentAmount: number;
+  balance: number;
+  paymentDate: string;
+  detail: string;
+}
+
 
 
