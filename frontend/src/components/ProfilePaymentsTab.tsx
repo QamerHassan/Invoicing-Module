@@ -174,6 +174,15 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     loadReport();
   }, [loadReport]);
 
+  const handleRefresh = async () => {
+    setError(null);
+    setSuccessMsg(null);
+    setRows([]);
+    setIsEditMode(false);
+    setRetrieveCode('');
+    await loadReport();
+  };
+
   const handleRetrieveByActivityCode = async (overrideCode?: string) => {
     const targetCode = (overrideCode ?? retrieveCode).trim().toUpperCase();
     if (!targetCode) {
@@ -380,6 +389,12 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                 onChange={(val) => {
                   setOwnerCode(val);
                   setError(null);
+                  if (val === '') {
+                    setRows(prev => prev.filter(r => !r.isNew));
+                  } else {
+                    const numVal = Number(val);
+                    setRows(prev => prev.filter(r => !r.isNew || r.prfgrpOwnCode === numVal));
+                  }
                 }}
                 allowAll={true}
                 placeholder="All Owners (Select to Add)"
@@ -391,7 +406,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
 
           <button
             type="button"
-            onClick={loadReport}
+            onClick={handleRefresh}
             disabled={reportLoading || saving}
             className="btn-secondary"
             style={{
@@ -404,7 +419,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               alignItems: 'center',
               gap: '4px'
             }}
-            title="Refresh Report"
+            title="Clear top grid & Refresh Report"
           >
             <RefreshCw size={13} className={reportLoading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -420,7 +435,15 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               <input
                 type="text"
                 value={retrieveCode}
-                onChange={e => setRetrieveCode(e.target.value.toUpperCase())}
+                onChange={e => {
+                  const val = e.target.value.toUpperCase();
+                  setRetrieveCode(val);
+                  if (!val.trim()) {
+                    setRows(prev => prev.filter(r => r.isNew));
+                    setIsEditMode(false);
+                    setError(null);
+                  }
+                }}
                 onKeyDown={e => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -634,7 +657,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             </div>
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem', textAlign: 'left' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.94rem', textAlign: 'left' }}>
             <thead style={{
               position: 'sticky',
               top: 0,
@@ -642,16 +665,16 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               background: 'var(--bg-surface-elevated, var(--bg-surface))',
               borderBottom: '2px solid var(--border-subtle)'
             }}>
-              <tr style={{ height: '36px', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                <th style={{ padding: '6px 10px', width: '60px', textAlign: 'center' }}>Pay #</th>
-                <th style={{ padding: '6px 10px', minWidth: '170px' }}>PO (Profile Owner)</th>
-                <th style={{ padding: '6px 10px', width: '165px' }}>Activity Code</th>
-                <th style={{ padding: '6px 10px', width: '135px' }}>Date</th>
-                <th style={{ padding: '6px 10px', width: '125px' }}>Mnth Year</th>
-                <th style={{ padding: '6px 10px', minWidth: '210px' }}>Details</th>
-                <th style={{ padding: '6px 10px', width: '140px', textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '6px 10px', width: '180px' }}>Received By</th>
-                <th style={{ padding: '6px 10px', width: '60px', textAlign: 'center' }}>Action</th>
+              <tr style={{ height: '42px', color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <th style={{ padding: '6px 10px', width: '68px', textAlign: 'center' }}>Pay #</th>
+                <th style={{ padding: '6px 10px', minWidth: '185px' }}>PO (Profile Owner)</th>
+                <th style={{ padding: '6px 10px', width: '180px' }}>Activity Code</th>
+                <th style={{ padding: '6px 10px', width: '150px' }}>Date</th>
+                <th style={{ padding: '6px 10px', width: '130px' }}>Mnth Year</th>
+                <th style={{ padding: '6px 10px', minWidth: '200px' }}>Details</th>
+                <th style={{ padding: '6px 10px', width: '165px', textAlign: 'right' }}>Amount</th>
+                <th style={{ padding: '6px 10px', width: '185px' }}>Received By</th>
+                <th style={{ padding: '6px 10px', width: '64px', textAlign: 'center' }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -670,30 +693,30 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                   <tr
                     key={r.localId}
                     style={{
-                      height: '44px',
+                      height: '58px',
                       borderBottom: '1px solid var(--border-subtle)',
                       background: rowBg
                     }}
                   >
                     {/* Payment Code */}
-                    <td style={{ padding: '5px 8px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.75rem', fontWeight: 700, color: r.isNew ? '#4f46e5' : 'var(--text-muted)' }}>
+                    <td style={{ padding: '6px 10px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.9rem', fontWeight: 800, color: r.isNew ? '#4f46e5' : 'var(--text-muted)' }}>
                       {r.paymentCode ? `#${r.paymentCode}` : 'NEW'}
                     </td>
 
                     {/* PO: Profile Owner Name */}
-                    <td style={{ padding: '5px 10px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.84rem' }}>
+                    <td style={{ padding: '6px 10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                        <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.98rem' }}>
                           {r.groupOwnerName}
                         </span>
                         <span style={{
-                          fontSize: '0.68rem',
-                          padding: '1px 5px',
-                          borderRadius: '3px',
+                          fontSize: '0.76rem',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
                           background: 'rgba(79, 70, 229, 0.1)',
                           color: '#4f46e5',
                           fontFamily: 'var(--font-mono)',
-                          fontWeight: 700
+                          fontWeight: 800
                         }}>
                           #{r.prfgrpOwnCode}
                         </span>
@@ -701,16 +724,16 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     </td>
 
                     {/* Activity Code */}
-                    <td style={{ padding: '5px 10px' }}>
+                    <td style={{ padding: '6px 10px' }}>
                       <span style={{
                         display: 'inline-block',
-                        padding: '2px 8px',
-                        borderRadius: '4px',
+                        padding: '4px 10px',
+                        borderRadius: '5px',
                         background: r.isNew ? 'rgba(99, 102, 241, 0.12)' : 'rgba(59, 130, 246, 0.1)',
                         color: r.isNew ? '#4f46e5' : '#2563eb',
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 800,
-                        fontSize: '0.76rem',
+                        fontSize: '0.88rem',
                         whiteSpace: 'nowrap'
                       }}
                         title={r.isNew ? 'Running PAY code generated automatically on Save' : 'Saved Activity Code'}
@@ -720,7 +743,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     </td>
 
                     {/* Date */}
-                    <td style={{ padding: '4px 8px' }}>
+                    <td style={{ padding: '6px 8px' }}>
                       <input
                         type="date"
                         value={r.paymentDate}
@@ -728,41 +751,42 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         onChange={e => updateRowField(r.localId, 'paymentDate', e.target.value)}
                         style={{
                           width: '100%',
-                          height: '28px',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
+                          height: '38px',
+                          padding: '4px 8px',
+                          borderRadius: '5px',
                           border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
                           background: inputBg,
                           color: 'var(--text-primary)',
-                          fontSize: '0.78rem',
+                          fontSize: '0.92rem',
+                          fontWeight: 700,
                           fontFamily: 'var(--font-mono)',
                           boxSizing: 'border-box',
                           cursor: isLocked ? 'default' : 'text',
-                          opacity: isLocked ? 0.9 : 1
+                          opacity: isLocked ? 0.95 : 1
                         }}
                       />
                     </td>
 
                     {/* Mnth Year DDDW */}
-                    <td style={{ padding: '4px 8px' }}>
+                    <td style={{ padding: '6px 8px' }}>
                       <select
                         value={r.monthYear}
                         disabled={isLocked}
                         onChange={e => updateRowField(r.localId, 'monthYear', e.target.value)}
                         style={{
                           width: '100%',
-                          height: '28px',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
+                          height: '38px',
+                          padding: '4px 8px',
+                          borderRadius: '5px',
                           border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
                           background: inputBg,
                           color: 'var(--text-primary)',
-                          fontSize: '0.78rem',
+                          fontSize: '0.92rem',
                           fontFamily: 'var(--font-mono)',
-                          fontWeight: 700,
+                          fontWeight: 800,
                           boxSizing: 'border-box',
                           cursor: isLocked ? 'default' : 'pointer',
-                          opacity: isLocked ? 0.9 : 1
+                          opacity: isLocked ? 0.95 : 1
                         }}
                       >
                         <option value="">-- Month --</option>
@@ -773,7 +797,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     </td>
 
                     {/* Details */}
-                    <td style={{ padding: '4px 8px' }}>
+                    <td style={{ padding: '6px 8px' }}>
                       <input
                         type="text"
                         value={r.detail}
@@ -783,42 +807,14 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         placeholder={isLocked ? '' : 'Enter payment details...'}
                         style={{
                           width: '100%',
-                          height: '28px',
-                          padding: '2px 8px',
-                          borderRadius: '4px',
+                          height: '38px',
+                          padding: '4px 10px',
+                          borderRadius: '5px',
                           border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
                           background: inputBg,
                           color: 'var(--text-primary)',
-                          fontSize: '0.80rem',
-                          boxSizing: 'border-box',
-                          cursor: isLocked ? 'default' : 'text',
-                          opacity: isLocked ? 0.9 : 1
-                        }}
-                      />
-                    </td>
-
-                    {/* Amount */}
-                    <td style={{ padding: '4px 8px' }}>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={r.paymentAmt}
-                        disabled={isLocked}
-                        onChange={e => updateRowField(r.localId, 'paymentAmt', e.target.value)}
-                        placeholder="0.00"
-                        style={{
-                          width: '100%',
-                          height: '28px',
-                          padding: '2px 8px',
-                          borderRadius: '4px',
-                          border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
-                          background: inputBg,
-                          color: '#10b981',
-                          fontSize: '0.92rem',
-                          fontWeight: 900,
-                          fontFamily: 'var(--font-mono)',
-                          textAlign: 'right',
+                          fontSize: '0.95rem',
+                          fontWeight: 600,
                           boxSizing: 'border-box',
                           cursor: isLocked ? 'default' : 'text',
                           opacity: isLocked ? 0.95 : 1
@@ -826,25 +822,59 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                       />
                     </td>
 
+                    {/* Amount (no spinner arrows, bold dark green) */}
+                    <td style={{ padding: '6px 8px' }}>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={r.paymentAmt}
+                        disabled={isLocked}
+                        onChange={e => {
+                          const raw = e.target.value.replace(/,/g, '');
+                          if (raw === '' || /^\d*(\.\d*)?$/.test(raw)) {
+                            updateRowField(r.localId, 'paymentAmt', raw);
+                          }
+                        }}
+                        placeholder="0.00"
+                        style={{
+                          width: '100%',
+                          height: '40px',
+                          padding: '4px 10px',
+                          borderRadius: '5px',
+                          border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                          background: inputBg,
+                          color: '#065f46',
+                          fontSize: '1.22rem',
+                          fontWeight: 900,
+                          fontFamily: 'var(--font-mono)',
+                          letterSpacing: '-0.02em',
+                          textAlign: 'right',
+                          boxSizing: 'border-box',
+                          cursor: isLocked ? 'default' : 'text',
+                          opacity: 1
+                        }}
+                      />
+                    </td>
+
                     {/* Received By (vend_code DDDW from setups.vendors, default Silmun) */}
-                    <td style={{ padding: '4px 8px' }}>
+                    <td style={{ padding: '6px 8px' }}>
                       <select
                         value={r.vendCode}
                         disabled={isLocked}
                         onChange={e => updateRowField(r.localId, 'vendCode', e.target.value ? Number(e.target.value) : '')}
                         style={{
                           width: '100%',
-                          height: '28px',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
+                          height: '38px',
+                          padding: '4px 8px',
+                          borderRadius: '5px',
                           border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
                           background: inputBg,
                           color: 'var(--text-primary)',
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
+                          fontSize: '0.92rem',
+                          fontWeight: 700,
                           boxSizing: 'border-box',
                           cursor: isLocked ? 'default' : 'pointer',
-                          opacity: isLocked ? 0.9 : 1
+                          opacity: isLocked ? 0.95 : 1
                         }}
                       >
                         <option value="">-- Select Vendor --</option>
@@ -857,7 +887,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     </td>
 
                     {/* Action */}
-                    <td style={{ padding: '4px 8px', textAlign: 'center' }}>
+                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>
                       <button
                         type="button"
                         onClick={() => handleRemoveOrDelete(r)}
@@ -867,8 +897,8 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                           background: isLocked ? 'transparent' : 'rgba(239, 68, 68, 0.08)',
                           border: isLocked ? '1px solid transparent' : '1px solid rgba(239, 68, 68, 0.25)',
                           color: isLocked ? 'var(--text-muted)' : '#ef4444',
-                          borderRadius: '4px',
-                          padding: '4px 6px',
+                          borderRadius: '5px',
+                          padding: '7px 9px',
                           cursor: isLocked ? 'not-allowed' : 'pointer',
                           opacity: isLocked ? 0.35 : 1,
                           display: 'inline-flex',
@@ -876,7 +906,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                           justifyContent: 'center'
                         }}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={16} />
                       </button>
                     </td>
                   </tr>
@@ -900,38 +930,134 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
       }}>
         {/* Report Header Bar */}
         <div style={{
-          padding: '6px 12px',
+          padding: '8px 12px',
           background: 'var(--bg-surface-elevated, var(--bg-secondary))',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '8px',
+          gap: '10px',
           flexShrink: 0
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <FileBarChart2 size={15} color="#4f46e5" />
-            <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+            <FileBarChart2 size={16} color="#4f46e5" />
+            <span style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-primary)' }}>
               Report
             </span>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               (All Profile G. Owners • All Months • Invoice vs Payments &amp; Running Balance)
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.78rem', fontWeight: 800 }}>
-            <span style={{ color: 'var(--text-primary)' }}>
-              Total Invoice: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>{formatMoney(totalReportInvoice)}</span>
-            </span>
-            <span style={{ color: '#10b981' }}>
-              Paid: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>{formatMoney(totalReportPayment)}</span>
-            </span>
-            <span style={{ color: totalReportBalance < 0 ? '#ef4444' : totalReportBalance === 0 ? '#10b981' : '#d97706' }}>
-              Balance: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {/* Total Invoice KPI Badge (Excel Sheet View style) */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.14) 0%, rgba(79, 70, 229, 0.10) 100%)',
+              border: '2px solid #2563eb',
+              padding: '3px 12px',
+              borderRadius: '7px',
+              boxShadow: '0 2px 8px rgba(37, 99, 235, 0.16)',
+              height: '38px',
+              boxSizing: 'border-box'
+            }}>
+              <span style={{
+                fontSize: '0.74rem',
+                fontWeight: 900,
+                color: 'var(--text-main, var(--text-primary))',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                whiteSpace: 'nowrap'
+              }}>
+                TOTAL INVOICE:
+              </span>
+              <span style={{
+                fontSize: '1.25rem',
+                fontWeight: 900,
+                color: '#2563eb',
+                fontFamily: 'var(--font-mono)',
+                letterSpacing: '-0.02em',
+                textShadow: '0 1px 2px rgba(37, 99, 235, 0.18)'
+              }}>
+                {formatMoney(totalReportInvoice)}
+              </span>
+            </div>
+
+            {/* Paid KPI Badge (Excel Sheet View style, Dark Green) */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              background: 'linear-gradient(135deg, rgba(6, 95, 70, 0.15) 0%, rgba(16, 185, 129, 0.10) 100%)',
+              border: '2px solid #047857',
+              padding: '3px 12px',
+              borderRadius: '7px',
+              boxShadow: '0 2px 8px rgba(4, 120, 87, 0.18)',
+              height: '38px',
+              boxSizing: 'border-box'
+            }}>
+              <span style={{
+                fontSize: '0.74rem',
+                fontWeight: 900,
+                color: 'var(--text-main, var(--text-primary))',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                whiteSpace: 'nowrap'
+              }}>
+                PAID:
+              </span>
+              <span style={{
+                fontSize: '1.25rem',
+                fontWeight: 900,
+                color: '#065f46',
+                fontFamily: 'var(--font-mono)',
+                letterSpacing: '-0.02em',
+                textShadow: '0 1px 2px rgba(6, 95, 70, 0.18)'
+              }}>
+                {formatMoney(totalReportPayment)}
+              </span>
+            </div>
+
+            {/* Balance KPI Badge (Excel Sheet View style) */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              background: totalReportBalance < 0
+                ? 'rgba(220, 38, 38, 0.10)'
+                : totalReportBalance === 0
+                  ? 'rgba(6, 95, 70, 0.12)'
+                  : 'rgba(217, 119, 6, 0.12)',
+              border: `2px solid ${totalReportBalance < 0 ? '#dc2626' : totalReportBalance === 0 ? '#047857' : '#d97706'}`,
+              padding: '3px 12px',
+              borderRadius: '7px',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
+              height: '38px',
+              boxSizing: 'border-box'
+            }}>
+              <span style={{
+                fontSize: '0.74rem',
+                fontWeight: 900,
+                color: 'var(--text-main, var(--text-primary))',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                whiteSpace: 'nowrap'
+              }}>
+                BALANCE:
+              </span>
+              <span style={{
+                fontSize: '1.25rem',
+                fontWeight: 900,
+                color: totalReportBalance < 0 ? '#dc2626' : totalReportBalance === 0 ? '#065f46' : '#b45309',
+                fontFamily: 'var(--font-mono)',
+                letterSpacing: '-0.02em'
+              }}>
                 {totalReportBalance < 0 ? `-${formatMoney(Math.abs(totalReportBalance))}` : formatMoney(totalReportBalance)}
               </span>
-            </span>
+            </div>
           </div>
         </div>
 
@@ -946,7 +1072,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               No profile invoice or payment records found.
             </div>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem', textAlign: 'left' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', textAlign: 'left' }}>
               <thead style={{
                 position: 'sticky',
                 top: 0,
@@ -954,18 +1080,18 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                 background: 'var(--bg-surface-elevated, var(--bg-surface))',
                 borderBottom: '2px solid var(--border-subtle)'
               }}>
-                <tr style={{ height: '34px', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  <th style={{ padding: '5px 12px', minWidth: '190px' }}>Profile G. Owner</th>
-                  <th style={{ padding: '5px 12px', width: '165px' }}>Activity Code</th>
-                  <th style={{ padding: '5px 12px', width: '100px', textAlign: 'center' }}>Month</th>
-                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Invoice Amount</th>
-                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Payment</th>
-                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Balance</th>
+                <tr style={{ height: '36px', color: 'var(--text-muted)', fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th style={{ padding: '6px 12px', minWidth: '190px' }}>Profile G. Owner</th>
+                  <th style={{ padding: '6px 12px', width: '175px' }}>Activity Code</th>
+                  <th style={{ padding: '6px 12px', width: '105px', textAlign: 'center' }}>Month</th>
+                  <th style={{ padding: '6px 12px', width: '190px', textAlign: 'right' }}>Invoice Amount</th>
+                  <th style={{ padding: '6px 12px', width: '190px', textAlign: 'right' }}>Payment</th>
+                  <th style={{ padding: '6px 12px', width: '190px', textAlign: 'right' }}>Balance</th>
                 </tr>
               </thead>
               <tbody>
                 {reportRows.map((rr, idx) => {
-                  const balColor = rr.balance < 0 ? '#ef4444' : rr.balance === 0 ? '#10b981' : '#d97706';
+                  const balColor = rr.balance < 0 ? '#dc2626' : rr.balance === 0 ? '#065f46' : '#b45309';
                   const topBorder = rr.showOwnerName && idx > 0
                     ? '2px solid var(--border-medium, var(--border-subtle))'
                     : '1px solid var(--border-subtle)';
@@ -974,7 +1100,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     <tr
                       key={`rep_${rr.prfgrpOwnCode}_${rr.monthYear}_${rr.paymentCode}_${idx}`}
                       style={{
-                        height: '38px',
+                        height: '44px',
                         borderTop: topBorder,
                         background: idx % 2 === 0 ? 'transparent' : 'rgba(0, 0, 0, 0.015)'
                       }}
@@ -1041,43 +1167,43 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         </span>
                       </td>
 
-                      {/* Invoice Amount (larger bold) */}
+                      {/* Invoice Amount (Excel-Sheet-View scale & bold) */}
                       <td style={{
-                        padding: '5px 12px',
+                        padding: '6px 12px',
                         textAlign: 'right',
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 900,
-                        fontSize: '1.05rem',
-                        letterSpacing: '-0.01em',
+                        fontSize: '1.18rem',
+                        letterSpacing: '-0.02em',
                         color: 'var(--text-primary)'
                       }}>
                         {rr.invoiceAmount != null ? formatMoney(rr.invoiceAmount) : ''}
                       </td>
 
-                      {/* Payment (larger bold) */}
+                      {/* Payment (Excel-Sheet-View scale, bold dark green) */}
                       <td
                         title={rr.paymentCode > 0 ? `${rr.paymentDate}${rr.detail ? ` — ${rr.detail}` : ''}` : 'No payment recorded'}
                         style={{
-                          padding: '5px 12px',
+                          padding: '6px 12px',
                           textAlign: 'right',
                           fontFamily: 'var(--font-mono)',
                           fontWeight: 900,
-                          fontSize: '1.05rem',
-                          letterSpacing: '-0.01em',
-                          color: rr.paymentAmount > 0 ? '#10b981' : 'var(--text-muted)'
+                          fontSize: '1.18rem',
+                          letterSpacing: '-0.02em',
+                          color: rr.paymentAmount > 0 ? '#065f46' : 'var(--text-muted)'
                         }}
                       >
                         {formatMoney(rr.paymentAmount)}
                       </td>
 
-                      {/* Balance (larger bold) */}
+                      {/* Balance (Excel-Sheet-View scale & bold) */}
                       <td style={{
-                        padding: '5px 12px',
+                        padding: '6px 12px',
                         textAlign: 'right',
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 900,
-                        fontSize: '1.08rem',
-                        letterSpacing: '-0.01em',
+                        fontSize: '1.2rem',
+                        letterSpacing: '-0.02em',
                         color: balColor
                       }}>
                         {rr.balance < 0 ? `-${formatMoney(Math.abs(rr.balance))}` : formatMoney(rr.balance)}
