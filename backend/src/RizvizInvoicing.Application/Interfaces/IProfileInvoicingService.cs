@@ -168,7 +168,7 @@ public interface IProfileInvoicingService
 
     /// <summary>
     /// Save (insert/update) payment entries in dbo.Profile_payment_invoices using NumberControl ('PAY').
-    /// Generates activity_code as 'PAY-{PrfgrpOwnCode}-{MonthYear}-{Counter}'.
+    /// Generates activity_code as 'COL-{PrfgrpOwnCode}-{MonthYear}-{Counter}'.
     /// </summary>
     Task<ProfilePaymentInvoiceSaveResult> SaveProfilePaymentInvoicesAsync(
         ProfilePaymentInvoiceSaveRequest request, string? username, CancellationToken ct = default);

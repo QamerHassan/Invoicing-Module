@@ -5400,7 +5400,8 @@ public class ProfileInvoicingService : IProfileInvoicingService
     {
         if (string.IsNullOrWhiteSpace(activityCode)) return 0;
         var trimmed = activityCode.Trim();
-        if (trimmed.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase) ||
+        if (trimmed.StartsWith("COL-", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase) ||
             trimmed.StartsWith("INV-", StringComparison.OrdinalIgnoreCase))
         {
             var parts = trimmed.Split('-', StringSplitOptions.RemoveEmptyEntries);
@@ -5548,7 +5549,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
             async Task<string> AllocateNextActivityCodeAsync(int grpOwnCode, string mYear)
             {
                 var key = (grpOwnCode, mYear);
-                string prefix = $"PAY-{grpOwnCode}-{mYear}-";
+                string prefix = $"COL-{grpOwnCode}-{mYear}-";
                 if (!nextCounterMap.TryGetValue(key, out int lastCounter))
                 {
                     int maxExisting = 0;
@@ -5618,7 +5619,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
                 {
                     paymentCode = item.PaymentCode.Value;
 
-                    // Preserve existing activity_code if same owner & month; otherwise allocate new PAY-<owner>-<month>-<N>
+                    // Preserve existing activity_code if same owner & month; otherwise allocate new COL-<owner>-<month>-<N>
                     string? existingAct = null;
                     int existingGrp = 0;
                     string existingMonth = "";

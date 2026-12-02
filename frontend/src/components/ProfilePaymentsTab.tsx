@@ -186,7 +186,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
   const handleRetrieveByActivityCode = async (overrideCode?: string) => {
     const targetCode = (overrideCode ?? retrieveCode).trim().toUpperCase();
     if (!targetCode) {
-      setError('Please enter an Activity Code (e.g. PAY-5-OCT26-1) to retrieve.');
+      setError('Please enter an Activity Code (e.g. COL-5-OCT26-1) to retrieve.');
       return;
     }
 
@@ -227,7 +227,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
       paymentCode: null,
       prfgrpOwnCode: codeNum,
       groupOwnerName: ownerName,
-      activityCode: `PAY-${codeNum}-...-Auto`,
+      activityCode: `COL-${codeNum}-...-Auto`,
       paymentDate: getTodayIso(),
       monthYear: '',
       detail: '',
@@ -257,7 +257,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
           const cm = String(value || '').trim().replace('-', '').toUpperCase();
           updated.monthYear = cm;
           if (updated.isNew) {
-            updated.activityCode = cm ? `PAY-${updated.prfgrpOwnCode}-${cm}-Auto` : `PAY-${updated.prfgrpOwnCode}-...-Auto`;
+            updated.activityCode = cm ? `COL-${updated.prfgrpOwnCode}-${cm}-Auto` : `COL-${updated.prfgrpOwnCode}-...-Auto`;
           }
         }
         return updated;
@@ -347,6 +347,13 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
       setSaving(false);
     }
   };
+
+  const topGridTotalAmount = useMemo(() => {
+    return rows.reduce((sum, r) => {
+      const n = parseFloat(r.paymentAmt);
+      return sum + (isNaN(n) ? 0 : n);
+    }, 0);
+  }, [rows]);
 
   const totalReportInvoice = useMemo(() => {
     return reportRows.reduce((sum, r) => sum + (r.invoiceAmount ?? 0), 0);
@@ -450,7 +457,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                     handleRetrieveByActivityCode();
                   }
                 }}
-                placeholder="Activity Code (PAY-...)"
+                placeholder="Activity Code (COL-...)"
                 style={{
                   width: '185px',
                   height: '30px',
@@ -665,16 +672,33 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               background: 'var(--bg-surface-elevated, var(--bg-surface))',
               borderBottom: '2px solid var(--border-subtle)'
             }}>
-              <tr style={{ height: '42px', color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                <th style={{ padding: '6px 10px', width: '68px', textAlign: 'center' }}>Pay #</th>
-                <th style={{ padding: '6px 10px', minWidth: '185px' }}>PO (Profile Owner)</th>
-                <th style={{ padding: '6px 10px', width: '180px' }}>Activity Code</th>
-                <th style={{ padding: '6px 10px', width: '150px' }}>Date</th>
-                <th style={{ padding: '6px 10px', width: '130px' }}>Mnth Year</th>
-                <th style={{ padding: '6px 10px', minWidth: '200px' }}>Details</th>
-                <th style={{ padding: '6px 10px', width: '165px', textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '6px 10px', width: '185px' }}>Received By</th>
-                <th style={{ padding: '6px 10px', width: '64px', textAlign: 'center' }}>Action</th>
+              <tr style={{ height: '52px', color: 'var(--text-muted)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                <th style={{ padding: '6px 10px 7px', width: '68px', textAlign: 'center', verticalAlign: 'bottom' }}>Pay #</th>
+                <th style={{ padding: '6px 10px 7px', minWidth: '185px', verticalAlign: 'bottom' }}>PO (Profile Owner)</th>
+                <th style={{ padding: '6px 10px 7px', width: '180px', verticalAlign: 'bottom' }}>Activity Code</th>
+                <th style={{ padding: '6px 10px 7px', width: '150px', verticalAlign: 'bottom' }}>Date</th>
+                <th style={{ padding: '6px 10px 7px', width: '130px', verticalAlign: 'bottom' }}>Mnth Year</th>
+                <th style={{ padding: '6px 10px 7px', minWidth: '200px', verticalAlign: 'bottom' }}>Details</th>
+                <th style={{ padding: '4px 10px 6px', width: '175px', textAlign: 'right', verticalAlign: 'bottom' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px', lineHeight: 1.1 }}>
+                    <span
+                      title="Live runtime sum of Amount rows below"
+                      style={{
+                        fontSize: '1.12rem',
+                        fontWeight: 900,
+                        color: '#065f46',
+                        fontFamily: 'var(--font-mono)',
+                        letterSpacing: '-0.02em',
+                        textTransform: 'none'
+                      }}
+                    >
+                      {formatMoney(topGridTotalAmount)}
+                    </span>
+                    <span>Amount</span>
+                  </div>
+                </th>
+                <th style={{ padding: '6px 10px 7px', width: '185px', verticalAlign: 'bottom' }}>Received By</th>
+                <th style={{ padding: '6px 10px 7px', width: '64px', textAlign: 'center', verticalAlign: 'bottom' }}>Action</th>
               </tr>
             </thead>
             <tbody>
