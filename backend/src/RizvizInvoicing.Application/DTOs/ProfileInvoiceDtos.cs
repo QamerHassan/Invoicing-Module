@@ -538,8 +538,9 @@ public class ProfilePaymentReportRowDto
     public int PrfgrpOwnCode { get; set; }
     public string GroupOwnerName { get; set; } = string.Empty;
     public bool ShowOwnerName { get; set; }
+    public string ActivityCode { get; set; } = string.Empty;
     public string MonthYear { get; set; } = string.Empty;
-    public decimal? InvoiceAmount { get; set; } // Shown on first payment row per (Owner, Month); null on subsequent rows
+    public decimal? InvoiceAmount { get; set; } // Shown on first row per (Owner, Month); null on subsequent rows
     public decimal PaymentAmount { get; set; }
     public decimal Balance { get; set; }
     public string PaymentDate { get; set; } = string.Empty;

@@ -281,7 +281,7 @@
             Get saved total invoices per Profile Group Owner from dbo.profile_total_invoices.
             </summary>
         </member>
-        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.GetPayments(System.String,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+        <member name="M:RizvizInvoicing.Api.Controllers.ProfileInvoicesController.GetPayments(System.String,System.Nullable{System.Int32},System.String,System.Threading.CancellationToken)">
             <summary>
             Retrieve saved payment records from dbo.Profile_payment_invoices.
             </summary>

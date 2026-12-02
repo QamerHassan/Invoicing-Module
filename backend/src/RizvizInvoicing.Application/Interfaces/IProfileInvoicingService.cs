@@ -164,11 +164,11 @@ public interface IProfileInvoicingService
     /// Retrieve saved profile payment invoice rows from dbo.Profile_payment_invoices.
     /// </summary>
     Task<List<ProfilePaymentInvoiceDto>> GetProfilePaymentInvoicesAsync(
-        string? month = null, int? prfgrpOwnCode = null, CancellationToken ct = default);
+        string? month = null, int? prfgrpOwnCode = null, string? activityCode = null, CancellationToken ct = default);
 
     /// <summary>
     /// Save (insert/update) payment entries in dbo.Profile_payment_invoices using NumberControl ('PAY').
-    /// Generates activity_code as 'INV-{PrfgrpOwnCode}-{MonthYear}'.
+    /// Generates activity_code as 'PAY-{PrfgrpOwnCode}-{MonthYear}-{Counter}'.
     /// </summary>
     Task<ProfilePaymentInvoiceSaveResult> SaveProfilePaymentInvoicesAsync(
         ProfilePaymentInvoiceSaveRequest request, string? username, CancellationToken ct = default);

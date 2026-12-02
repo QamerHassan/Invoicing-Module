@@ -566,6 +566,7 @@ export interface ProfilePaymentReportRowDto {
   prfgrpOwnCode: number;
   groupOwnerName: string;
   showOwnerName: boolean;
+  activityCode: string;
   monthYear: string;
   invoiceAmount?: number | null;
   paymentAmount: number;

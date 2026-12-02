@@ -1511,7 +1511,6 @@ export const ProfileInvoiceExcelView: React.FC<ProfileInvoiceExcelViewProps> = (
         <div style={{ display: activeExcelTab === 'payments' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
           <ProfilePaymentsTab
             groupOwners={allOwners.length > 0 ? allOwners : (postedOwners.length > 0 ? postedOwners : _groupOwners)}
-            initialMonth={cleanMonth}
           />
         </div>
       )}

@@ -674,10 +674,11 @@ export const api = {
   },
 
   // Profile Payment Invoices (dbo.Profile_payment_invoices)
-  async getProfilePaymentInvoices(month?: string, prfgrpOwnCode?: number): Promise<import('../types').ProfilePaymentInvoiceDto[]> {
+  async getProfilePaymentInvoices(month?: string, prfgrpOwnCode?: number, activityCode?: string): Promise<import('../types').ProfilePaymentInvoiceDto[]> {
     const params = new URLSearchParams();
     if (month) params.append('month', month);
     if (prfgrpOwnCode) params.append('prfgrpOwnCode', String(prfgrpOwnCode));
+    if (activityCode) params.append('activityCode', activityCode);
     const res = await fetchWithRetry(`${BASE_URL}/api/profile-invoices/payments?${params}`, {
       headers: { ...getAuthHeader() }
     });

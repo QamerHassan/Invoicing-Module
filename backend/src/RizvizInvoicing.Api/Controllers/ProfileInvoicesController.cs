@@ -873,9 +873,10 @@ public class ProfileInvoicesController : ControllerBase
     public async Task<IActionResult> GetPayments(
         [FromQuery] string? month = null,
         [FromQuery] int? prfgrpOwnCode = null,
+        [FromQuery] string? activityCode = null,
         CancellationToken ct = default)
     {
-        var list = await _profileInvoicingService.GetProfilePaymentInvoicesAsync(month, prfgrpOwnCode, ct);
+        var list = await _profileInvoicingService.GetProfilePaymentInvoicesAsync(month, prfgrpOwnCode, activityCode, ct);
         return Ok(list);
     }
 

@@ -9,9 +9,11 @@ import {
   CreditCard,
   FileBarChart2,
   Pencil,
-  Lock
+  Lock,
+  Search
 } from 'lucide-react';
 import { api } from '../api/client';
+import { useMonth } from '../context/MonthContext';
 import type {
   ProfileGroupOwnerDto,
   ProfilePaymentInvoiceDto,
@@ -19,12 +21,10 @@ import type {
   VendorDto
 } from '../types';
 import { OwnerSearchSelect } from './OwnerSearchSelect';
-import { LoadingIndicator } from './LoadingIndicator';
 import { formatMoney } from '../utils/format';
 
 interface Props {
   groupOwners?: ProfileGroupOwnerDto[];
-  initialMonth?: string;
 }
 
 interface PaymentGridRow {
@@ -50,40 +50,45 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+function getMonthSortValue(m: string): number {
+  const clean = (m || '').trim().replace('-', '').toUpperCase();
+  if (clean.length < 5) return 0;
+  const monMap: Record<string, number> = {
+    JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+    JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12
+  };
+  const mon = monMap[clean.slice(0, 3)] || 0;
+  const yr = parseInt(clean.slice(3), 10);
+  if (!mon || isNaN(yr)) return 0;
+  return (yr < 100 ? 2000 + yr : yr) * 100 + mon;
+}
+
 export const ProfilePaymentsTab: React.FC<Props> = ({
-  groupOwners = [],
-  initialMonth = ''
+  groupOwners = []
 }) => {
-  const [month, setMonth] = useState((initialMonth || '').trim().replace('-', '').toUpperCase());
+  // Use availableMonths list ONLY for the in-row Month Year DDDW; NEVER link to header selectedMonth
+  const { availableMonths } = useMonth();
+
   const [ownerCode, setOwnerCode] = useState<number | ''>('');
   const [ownersList, setOwnersList] = useState<ProfileGroupOwnerDto[]>(groupOwners);
   const [vendors, setVendors] = useState<VendorDto[]>([]);
   const [rows, setRows] = useState<PaymentGridRow[]>([]);
-  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
+  const [retrieveCode, setRetrieveCode] = useState('');
+  const [retrieving, setRetrieving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Bottom Report state (read-only)
+  // Bottom Report state (read-only, all owners & all months by default)
   const [reportRows, setReportRows] = useState<ProfilePaymentReportRowDto[]>([]);
   const [reportLoading, setReportLoading] = useState(false);
-  const [reportAllMonths, setReportAllMonths] = useState(true);
 
   useEffect(() => {
     if (groupOwners && groupOwners.length > 0) {
       setOwnersList(groupOwners);
     }
   }, [groupOwners]);
-
-  useEffect(() => {
-    if (initialMonth) {
-      const cleaned = initialMonth.trim().replace('-', '').toUpperCase();
-      if (cleaned && cleaned !== month) {
-        setMonth(cleaned);
-      }
-    }
-  }, [initialMonth]);
 
   // Load vendors (setups.vendors) and fallback group owners on mount
   useEffect(() => {
@@ -105,9 +110,35 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     return () => { active = false; };
   }, []);
 
+  // Month options for in-row Month Year DDDW (latest first)
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>();
+    (availableMonths || []).forEach(m => {
+      if (m) set.add(m.trim().replace('-', '').toUpperCase());
+    });
+    reportRows.forEach(r => {
+      if (r.monthYear) set.add(r.monthYear.trim().replace('-', '').toUpperCase());
+    });
+    rows.forEach(r => {
+      if (r.monthYear) set.add(r.monthYear.trim().replace('-', '').toUpperCase());
+    });
+    if (set.size === 0) {
+      ['NOV26', 'OCT26', 'SEP26', 'AUG26'].forEach(m => set.add(m));
+    }
+    return Array.from(set).sort((a, b) => getMonthSortValue(b) - getMonthSortValue(a));
+  }, [availableMonths, reportRows, rows]);
+
+  // Default Received By vendor = Silmun
+  const defaultSilmunVendCode = useMemo<number | ''>(() => {
+    const silmun = vendors.find(v => v.vendName?.trim().toLowerCase() === 'silmun')
+      || vendors.find(v => v.vendCode === 1);
+    if (silmun) return silmun.vendCode;
+    return vendors.length > 0 ? vendors[0].vendCode : 1;
+  }, [vendors]);
+
   const flashSuccess = (msg: string) => {
     setSuccessMsg(msg);
-    setTimeout(() => setSuccessMsg(null), 4500);
+    setTimeout(() => setSuccessMsg(null), 5000);
   };
 
   const mapDtoToRow = (dto: ProfilePaymentInvoiceDto): PaymentGridRow => ({
@@ -115,60 +146,61 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     paymentCode: dto.paymentCode,
     prfgrpOwnCode: dto.prfgrpOwnCode,
     groupOwnerName: dto.groupOwnerName || `Owner #${dto.prfgrpOwnCode}`,
-    activityCode: dto.activityCode || `INV-${dto.prfgrpOwnCode}-${dto.monthYear}`,
+    activityCode: dto.activityCode || '',
     paymentDate: dto.paymentDate || getTodayIso(),
     monthYear: (dto.monthYear || '').trim().toUpperCase(),
     detail: dto.detail || '',
     paymentAmt: dto.paymentAmt != null ? String(dto.paymentAmt) : '0',
-    vendCode: dto.vendCode ?? '',
+    vendCode: dto.vendCode ?? defaultSilmunVendCode,
     isNew: false,
     isDirty: false
   });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const cleanMonth = month ? month.trim().replace('-', '').toUpperCase() : '';
-    const selectedOwner = ownerCode !== '' ? Number(ownerCode) : undefined;
-    try {
-      const data = await api.getProfilePaymentInvoices(cleanMonth || undefined, selectedOwner);
-      const savedGridRows = (Array.isArray(data) ? data : []).map(mapDtoToRow);
-      // Preserve any unsaved draft rows still in progress for this session
-      setRows(prev => {
-        const unsavedDrafts = prev.filter(r => r.isNew);
-        return [...unsavedDrafts, ...savedGridRows];
-      });
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load payment records.');
-    } finally {
-      setLoading(false);
-    }
-  }, [month, ownerCode]);
-
   const loadReport = useCallback(async () => {
     setReportLoading(true);
-    const cleanMonth = month ? month.trim().replace('-', '').toUpperCase() : '';
     const selectedOwner = ownerCode !== '' ? Number(ownerCode) : undefined;
     try {
-      const data = await api.getProfilePaymentReport(
-        reportAllMonths ? undefined : (cleanMonth || undefined),
-        selectedOwner
-      );
+      // All months by default; filtered by Profile G. Owner if selected above
+      const data = await api.getProfilePaymentReport(undefined, selectedOwner);
       setReportRows(Array.isArray(data) ? data : []);
     } catch (e) {
       console.warn('Failed to load payment report:', e);
     } finally {
       setReportLoading(false);
     }
-  }, [month, ownerCode, reportAllMonths]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  }, [ownerCode]);
 
   useEffect(() => {
     loadReport();
   }, [loadReport]);
+
+  const handleRetrieveByActivityCode = async (overrideCode?: string) => {
+    const targetCode = (overrideCode ?? retrieveCode).trim().toUpperCase();
+    if (!targetCode) {
+      setError('Please enter an Activity Code (e.g. PAY-5-OCT26-1) to retrieve.');
+      return;
+    }
+
+    setError(null);
+    setRetrieving(true);
+    if (overrideCode !== undefined) {
+      setRetrieveCode(targetCode);
+    }
+    try {
+      const data = await api.getProfilePaymentInvoices(undefined, undefined, targetCode);
+      const list = Array.isArray(data) ? data : [];
+      if (list.length === 0) {
+        setError(`No saved payment found for Activity Code "${targetCode}".`);
+        return;
+      }
+      setRows(list.map(mapDtoToRow));
+      setIsEditMode(false);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to retrieve payment by Activity Code.');
+    } finally {
+      setRetrieving(false);
+    }
+  };
 
   const handleAddPayment = () => {
     setError(null);
@@ -180,20 +212,18 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     const codeNum = Number(ownerCode);
     const matchedOwner = ownersList.find(o => o.prfOwnCode === codeNum);
     const ownerName = matchedOwner?.profileName?.trim() || `Owner #${codeNum}`;
-    const cleanMonth = (month || '').trim().replace('-', '').toUpperCase();
-    const defaultVendCode = vendors.length > 0 ? vendors[0].vendCode : '';
 
     const newRow: PaymentGridRow = {
       localId: `new_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       paymentCode: null,
       prfgrpOwnCode: codeNum,
       groupOwnerName: ownerName,
-      activityCode: cleanMonth ? `INV-${codeNum}-${cleanMonth}` : `INV-${codeNum}-`,
+      activityCode: `PAY-${codeNum}-...-Auto`,
       paymentDate: getTodayIso(),
-      monthYear: cleanMonth,
+      monthYear: '',
       detail: '',
       paymentAmt: '',
-      vendCode: defaultVendCode,
+      vendCode: defaultSilmunVendCode,
       isNew: true,
       isDirty: true
     };
@@ -217,7 +247,9 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         if (field === 'monthYear') {
           const cm = String(value || '').trim().replace('-', '').toUpperCase();
           updated.monthYear = cm;
-          updated.activityCode = `INV-${updated.prfgrpOwnCode}-${cm}`;
+          if (updated.isNew) {
+            updated.activityCode = cm ? `PAY-${updated.prfgrpOwnCode}-${cm}-Auto` : `PAY-${updated.prfgrpOwnCode}-...-Auto`;
+          }
         }
         return updated;
       })
@@ -230,15 +262,17 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
       return;
     }
     if (!row.paymentCode) return;
-    if (!window.confirm(`Delete saved payment #${row.paymentCode} (${row.groupOwnerName}, ${formatMoney(Number(row.paymentAmt) || 0)})?`)) {
+    if (!window.confirm(`Delete saved payment #${row.paymentCode} (${row.activityCode || row.groupOwnerName}, ${formatMoney(Number(row.paymentAmt) || 0)})?`)) {
       return;
     }
     setError(null);
     try {
       await api.deleteProfilePaymentInvoice(row.paymentCode);
       setRows(prev => prev.filter(r => r.localId !== row.localId));
+      setIsEditMode(false);
+      setRetrieveCode('');
       await loadReport();
-      flashSuccess(`Payment #${row.paymentCode} deleted.`);
+      flashSuccess(`Payment ${row.activityCode || `#${row.paymentCode}`} deleted.`);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to delete payment record.');
     }
@@ -253,7 +287,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     for (const r of dirtyRows) {
       const cleanM = r.monthYear.trim().replace('-', '').toUpperCase();
       if (!cleanM) {
-        setError(`Month Year is required for ${r.groupOwnerName}.`);
+        setError(`Please select Mnth Year from dropdown for ${r.groupOwnerName}.`);
         return;
       }
       const amt = parseFloat(r.paymentAmt);
@@ -286,11 +320,18 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         return;
       }
 
-      // Clear draft rows, lock edit mode back, and refresh both saved table & bottom report
-      setRows(prev => prev.filter(r => !r.isNew));
+      const savedCodes = (res.savedRows || []).map(s => s.activityCode).filter(Boolean).join(', ');
+
+      // Clear top table completely after Save (until retrieved by Activity Code)
+      setRows([]);
       setIsEditMode(false);
-      await Promise.all([load(), loadReport()]);
-      flashSuccess(res.message || `${res.savedCount} payment(s) saved successfully!`);
+      setRetrieveCode('');
+      await loadReport();
+      flashSuccess(
+        savedCodes
+          ? `${res.savedCount} payment(s) saved (${savedCodes}).`
+          : (res.message || `${res.savedCount} payment(s) saved successfully!`)
+      );
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to save payment records.');
     } finally {
@@ -298,13 +339,21 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     }
   };
 
-  const totalPaymentsAmt = useMemo(() => {
-    return rows.reduce((sum, r) => sum + (parseFloat(r.paymentAmt) || 0), 0);
-  }, [rows]);
+  const totalReportInvoice = useMemo(() => {
+    return reportRows.reduce((sum, r) => sum + (r.invoiceAmount ?? 0), 0);
+  }, [reportRows]);
+
+  const totalReportPayment = useMemo(() => {
+    return reportRows.reduce((sum, r) => sum + (r.paymentAmount || 0), 0);
+  }, [reportRows]);
+
+  const totalReportBalance = useMemo(() => {
+    return totalReportInvoice - totalReportPayment;
+  }, [totalReportInvoice, totalReportPayment]);
 
   return (
     <div style={{ flex: 1, minHeight: 0, padding: '4px', display: 'flex', flexDirection: 'column', gap: '6px', overflow: 'hidden' }}>
-      {/* ── Top Toolbar: Profile G. Owner DDDW + Month + Refresh on Left | + Add Payment & Save on Right ── */}
+      {/* ── Top Toolbar ── */}
       <div className="compact-toolbar" style={{
         minHeight: '38px',
         padding: '4px 10px',
@@ -318,13 +367,13 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         borderRadius: 'var(--radius-sm, 4px)',
         flexShrink: 0
       }}>
+        {/* Left Side: Profile G. Owner DDDW + Refresh */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {/* Profile G. Owner DDDW (same as other tabs) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 800, whiteSpace: 'nowrap' }}>
               Profile G. Owner:
             </span>
-            <div style={{ width: '230px' }}>
+            <div style={{ width: '235px' }}>
               <OwnerSearchSelect
                 owners={ownersList}
                 value={ownerCode}
@@ -340,34 +389,10 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Month Input */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>Month:</span>
-            <input
-              type="text"
-              value={month}
-              onChange={e => setMonth(e.target.value.toUpperCase())}
-              placeholder="NOV26"
-              maxLength={7}
-              style={{
-                padding: '2px 6px',
-                borderRadius: '4px',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-base)',
-                color: 'var(--text-primary)',
-                fontSize: '0.78rem',
-                fontFamily: 'var(--font-mono)',
-                width: '78px',
-                height: '28px',
-                boxSizing: 'border-box'
-              }}
-            />
-          </div>
-
           <button
             type="button"
-            onClick={() => { load(); loadReport(); }}
-            disabled={loading || saving}
+            onClick={loadReport}
+            disabled={reportLoading || saving}
             className="btn-secondary"
             style={{
               height: '28px',
@@ -379,32 +404,67 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               alignItems: 'center',
               gap: '4px'
             }}
+            title="Refresh Report"
           >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={13} className={reportLoading ? 'animate-spin' : ''} />
             <span>Refresh</span>
           </button>
-
-          {/* Quick summary badge */}
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '3px 10px',
-            borderRadius: '6px',
-            background: 'rgba(16, 185, 129, 0.1)',
-            border: '1px solid rgba(16, 185, 129, 0.28)',
-            fontSize: '0.78rem',
-            fontWeight: 800,
-            color: '#10b981'
-          }}>
-            <span>Rows: {rows.length}</span>
-            <span style={{ opacity: 0.4 }}>|</span>
-            <span>Total: {formatMoney(totalPaymentsAmt)}</span>
-          </div>
         </div>
 
-        {/* Right Side: Edit toggle (left of Add Payment) + Add Payment & Save buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* Right Side: Activity Code Retrieve (left of Edit) + Edit + Add Payment + Save */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {/* Retrieve by Activity Code */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+              <Search size={12} style={{ position: 'absolute', left: '7px', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+              <input
+                type="text"
+                value={retrieveCode}
+                onChange={e => setRetrieveCode(e.target.value.toUpperCase())}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleRetrieveByActivityCode();
+                  }
+                }}
+                placeholder="Activity Code (PAY-...)"
+                style={{
+                  width: '185px',
+                  height: '30px',
+                  padding: '2px 8px 2px 24px',
+                  borderRadius: '6px',
+                  border: '1.5px solid var(--border-medium, var(--border-subtle))',
+                  background: 'var(--bg-base)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.78rem',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => handleRetrieveByActivityCode()}
+              disabled={retrieving || !retrieveCode.trim()}
+              className="btn-secondary"
+              style={{
+                height: '30px',
+                padding: '0 10px',
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                borderRadius: '6px',
+                cursor: retrieving || !retrieveCode.trim() ? 'not-allowed' : 'pointer',
+                opacity: !retrieveCode.trim() ? 0.6 : 1
+              }}
+              title="Retrieve saved payment by Activity Code"
+            >
+              {retrieving ? 'Loading...' : 'Retrieve'}
+            </button>
+          </div>
+
+          {/* Edit Lock Toggle */}
           <button
             type="button"
             onClick={async () => {
@@ -413,7 +473,11 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                   return;
                 }
                 setIsEditMode(false);
-                await load();
+                if (retrieveCode.trim()) {
+                  await handleRetrieveByActivityCode(retrieveCode.trim());
+                } else {
+                  setRows(prev => prev.filter(r => r.isNew));
+                }
                 return;
               }
               setIsEditMode(prev => !prev);
@@ -434,7 +498,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               gap: '6px',
               transition: 'all 0.15s ease'
             }}
-            title={isEditMode ? 'Saved rows unlocked for editing — click to lock again' : 'Saved rows are frozen — click Edit to unlock existing rows'}
+            title={isEditMode ? 'Retrieved row unlocked for editing — click to lock again' : 'Retrieved rows are frozen — click Edit to unlock'}
           >
             <input
               type="checkbox"
@@ -446,6 +510,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             <span>Edit</span>
           </button>
 
+          {/* + Add Payment */}
           <button
             type="button"
             onClick={handleAddPayment}
@@ -471,6 +536,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             <span>Add Payment</span>
           </button>
 
+          {/* Save */}
           <button
             type="button"
             onClick={handleSave}
@@ -538,7 +604,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ── Payments Entry & List Table (Top 50%) ── */}
+      {/* ── Payments Entry & Retrieve Table (Top 50%) ── */}
       <div style={{
         flex: '1 1 0',
         minHeight: 0,
@@ -548,11 +614,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         overflow: 'auto',
         position: 'relative'
       }}>
-        {loading && rows.length === 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-            <LoadingIndicator message="Loading payments from dbo.Profile_payment_invoices..." />
-          </div>
-        ) : rows.length === 0 ? (
+        {rows.length === 0 ? (
           <div style={{
             display: 'flex',
             flexDirection: 'column',
@@ -561,14 +623,14 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             height: '100%',
             color: 'var(--text-muted)',
             gap: '8px',
-            padding: '2rem'
+            padding: '1.5rem'
           }}>
             <CreditCard size={34} style={{ opacity: 0.35 }} />
             <div style={{ fontSize: '0.88rem', fontWeight: 700 }}>
-              No payment entries found
+              Ready for Payment Entry or Retrieval
             </div>
             <div style={{ fontSize: '0.76rem', textAlign: 'center' }}>
-              Select a <b>Profile G. Owner</b> above and click <b>+ Add Payment</b> to insert a payment row.
+              Select a <b>Profile G. Owner</b> and click <b>+ Add Payment</b> to add a row, or enter an <b>Activity Code</b> above (or click one in the Report below) to retrieve a saved payment.
             </div>
           </div>
         ) : (
@@ -582,13 +644,13 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             }}>
               <tr style={{ height: '36px', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                 <th style={{ padding: '6px 10px', width: '60px', textAlign: 'center' }}>Pay #</th>
-                <th style={{ padding: '6px 10px', minWidth: '180px' }}>PO (Profile Owner)</th>
-                <th style={{ padding: '6px 10px', width: '140px' }}>Activity Code</th>
+                <th style={{ padding: '6px 10px', minWidth: '170px' }}>PO (Profile Owner)</th>
+                <th style={{ padding: '6px 10px', width: '165px' }}>Activity Code</th>
                 <th style={{ padding: '6px 10px', width: '135px' }}>Date</th>
-                <th style={{ padding: '6px 10px', width: '95px' }}>Mnth Year</th>
-                <th style={{ padding: '6px 10px', minWidth: '220px' }}>Details</th>
-                <th style={{ padding: '6px 10px', width: '135px', textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '6px 10px', width: '185px' }}>Received By</th>
+                <th style={{ padding: '6px 10px', width: '125px' }}>Mnth Year</th>
+                <th style={{ padding: '6px 10px', minWidth: '210px' }}>Details</th>
+                <th style={{ padding: '6px 10px', width: '140px', textAlign: 'right' }}>Amount</th>
+                <th style={{ padding: '6px 10px', width: '180px' }}>Received By</th>
                 <th style={{ padding: '6px 10px', width: '60px', textAlign: 'center' }}>Action</th>
               </tr>
             </thead>
@@ -638,7 +700,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                       </div>
                     </td>
 
-                    {/* Activity Code (Auto-generated INV-<ownerCode>-<monthYear>) */}
+                    {/* Activity Code */}
                     <td style={{ padding: '5px 10px' }}>
                       <span style={{
                         display: 'inline-block',
@@ -651,7 +713,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         fontSize: '0.76rem',
                         whiteSpace: 'nowrap'
                       }}
-                        title={r.isNew ? 'Auto-generated on Save' : 'Saved Activity Code'}
+                        title={r.isNew ? 'Running PAY code generated automatically on Save' : 'Saved Activity Code'}
                       >
                         {r.activityCode}
                       </span>
@@ -681,15 +743,12 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                       />
                     </td>
 
-                    {/* Mnth Year */}
+                    {/* Mnth Year DDDW */}
                     <td style={{ padding: '4px 8px' }}>
-                      <input
-                        type="text"
+                      <select
                         value={r.monthYear}
-                        maxLength={7}
                         disabled={isLocked}
                         onChange={e => updateRowField(r.localId, 'monthYear', e.target.value)}
-                        placeholder="NOV26"
                         style={{
                           width: '100%',
                           height: '28px',
@@ -701,12 +760,16 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                           fontSize: '0.78rem',
                           fontFamily: 'var(--font-mono)',
                           fontWeight: 700,
-                          textTransform: 'uppercase',
                           boxSizing: 'border-box',
-                          cursor: isLocked ? 'default' : 'text',
+                          cursor: isLocked ? 'default' : 'pointer',
                           opacity: isLocked ? 0.9 : 1
                         }}
-                      />
+                      >
+                        <option value="">-- Month --</option>
+                        {monthOptions.map(m => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
                     </td>
 
                     {/* Details */}
@@ -752,8 +815,8 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                           border: isLocked ? '1px solid transparent' : '1px solid var(--border-subtle)',
                           background: inputBg,
                           color: '#10b981',
-                          fontSize: '0.86rem',
-                          fontWeight: 800,
+                          fontSize: '0.92rem',
+                          fontWeight: 900,
                           fontFamily: 'var(--font-mono)',
                           textAlign: 'right',
                           boxSizing: 'border-box',
@@ -763,7 +826,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                       />
                     </td>
 
-                    {/* Received By (vend_code DDDW from setups.vendors) */}
+                    {/* Received By (vend_code DDDW from setups.vendors, default Silmun) */}
                     <td style={{ padding: '4px 8px' }}>
                       <select
                         value={r.vendCode}
@@ -824,7 +887,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
         )}
       </div>
 
-      {/* ── Bottom Read-Only Payment Balance Report (Bottom 50%, per paper design) ── */}
+      {/* ── Bottom Read-Only Payment Balance Report (Bottom 50%) ── */}
       <div style={{
         flex: '1 1 0',
         minHeight: 0,
@@ -843,6 +906,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: '8px',
           flexShrink: 0
         }}>
@@ -852,64 +916,37 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
               Report
             </span>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              (Profile G. Owner • Month • Invoice Amount vs Payments • Running Balance)
+              (All Profile G. Owners • All Months • Invoice vs Payments &amp; Running Balance)
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {month.trim() && (
-              <div style={{
-                display: 'inline-flex',
-                borderRadius: '5px',
-                border: '1px solid var(--border-subtle)',
-                overflow: 'hidden',
-                fontSize: '0.72rem',
-                fontWeight: 700
-              }}>
-                <button
-                  type="button"
-                  onClick={() => setReportAllMonths(true)}
-                  style={{
-                    padding: '2px 8px',
-                    border: 'none',
-                    background: reportAllMonths ? '#4f46e5' : 'var(--bg-base)',
-                    color: reportAllMonths ? '#ffffff' : 'var(--text-muted)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  All Months
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReportAllMonths(false)}
-                  style={{
-                    padding: '2px 8px',
-                    border: 'none',
-                    borderLeft: '1px solid var(--border-subtle)',
-                    background: !reportAllMonths ? '#4f46e5' : 'var(--bg-base)',
-                    color: !reportAllMonths ? '#ffffff' : 'var(--text-muted)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Only {month.trim().replace('-', '').toUpperCase()}
-                </button>
-              </div>
-            )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.78rem', fontWeight: 800 }}>
+            <span style={{ color: 'var(--text-primary)' }}>
+              Total Invoice: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>{formatMoney(totalReportInvoice)}</span>
+            </span>
+            <span style={{ color: '#10b981' }}>
+              Paid: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>{formatMoney(totalReportPayment)}</span>
+            </span>
+            <span style={{ color: totalReportBalance < 0 ? '#ef4444' : totalReportBalance === 0 ? '#10b981' : '#d97706' }}>
+              Balance: <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.88rem' }}>
+                {totalReportBalance < 0 ? `-${formatMoney(Math.abs(totalReportBalance))}` : formatMoney(totalReportBalance)}
+              </span>
+            </span>
           </div>
         </div>
 
         {/* Report Table Body */}
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
           {reportLoading && reportRows.length === 0 ? (
-            <div style={{ padding: '1.25rem', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <div style={{ padding: '1.25rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
               Loading report...
             </div>
           ) : reportRows.length === 0 ? (
-            <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              No saved payments to display in report yet.
+            <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+              No profile invoice or payment records found.
             </div>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem', textAlign: 'left' }}>
               <thead style={{
                 position: 'sticky',
                 top: 0,
@@ -917,12 +954,13 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                 background: 'var(--bg-surface-elevated, var(--bg-surface))',
                 borderBottom: '2px solid var(--border-subtle)'
               }}>
-                <tr style={{ height: '32px', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                  <th style={{ padding: '5px 12px', minWidth: '200px' }}>Profile G. Owner</th>
-                  <th style={{ padding: '5px 12px', width: '110px', textAlign: 'center' }}>Month</th>
-                  <th style={{ padding: '5px 12px', width: '165px', textAlign: 'right' }}>Invoice Amount</th>
-                  <th style={{ padding: '5px 12px', width: '165px', textAlign: 'right' }}>Payment</th>
-                  <th style={{ padding: '5px 12px', width: '165px', textAlign: 'right' }}>Balance</th>
+                <tr style={{ height: '34px', color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th style={{ padding: '5px 12px', minWidth: '190px' }}>Profile G. Owner</th>
+                  <th style={{ padding: '5px 12px', width: '165px' }}>Activity Code</th>
+                  <th style={{ padding: '5px 12px', width: '100px', textAlign: 'center' }}>Month</th>
+                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Invoice Amount</th>
+                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Payment</th>
+                  <th style={{ padding: '5px 12px', width: '175px', textAlign: 'right' }}>Balance</th>
                 </tr>
               </thead>
               <tbody>
@@ -934,14 +972,14 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
 
                   return (
                     <tr
-                      key={`rep_${rr.paymentCode}`}
+                      key={`rep_${rr.prfgrpOwnCode}_${rr.monthYear}_${rr.paymentCode}_${idx}`}
                       style={{
-                        height: '36px',
+                        height: '38px',
                         borderTop: topBorder,
                         background: idx % 2 === 0 ? 'transparent' : 'rgba(0, 0, 0, 0.015)'
                       }}
                     >
-                      {/* Profile G. Owner (only shown on first row of that owner group, matching paper sketch) */}
+                      {/* Profile G. Owner */}
                       <td style={{ padding: '5px 12px', fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.86rem' }}>
                         {rr.showOwnerName ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -961,6 +999,32 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         ) : ''}
                       </td>
 
+                      {/* Activity Code (placed BEFORE Month; empty when no payment) */}
+                      <td style={{ padding: '5px 12px' }}>
+                        {rr.activityCode ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRetrieveByActivityCode(rr.activityCode)}
+                            title="Click to retrieve this payment into the top table"
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              border: '1px solid rgba(79, 70, 229, 0.25)',
+                              background: 'rgba(79, 70, 229, 0.09)',
+                              color: '#4f46e5',
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 800,
+                              fontSize: '0.76rem',
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {rr.activityCode}
+                          </button>
+                        ) : ''}
+                      </td>
+
                       {/* Month */}
                       <td style={{ padding: '5px 12px', textAlign: 'center' }}>
                         <span style={{
@@ -977,40 +1041,43 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                         </span>
                       </td>
 
-                      {/* Invoice Amount (only shown on first payment row of that owner+month) */}
-                      <td style={{
-                        padding: '5px 12px',
-                        textAlign: 'right',
-                        fontFamily: 'var(--font-mono)',
-                        fontWeight: 800,
-                        fontSize: '0.92rem',
-                        color: 'var(--text-primary)'
-                      }}>
-                        {rr.invoiceAmount != null ? formatMoney(rr.invoiceAmount) : ''}
-                      </td>
-
-                      {/* Payment */}
-                      <td
-                        title={`${rr.paymentDate}${rr.detail ? ` — ${rr.detail}` : ''}`}
-                        style={{
-                          padding: '5px 12px',
-                          textAlign: 'right',
-                          fontFamily: 'var(--font-mono)',
-                          fontWeight: 800,
-                          fontSize: '0.92rem',
-                          color: '#10b981'
-                        }}
-                      >
-                        {formatMoney(rr.paymentAmount)}
-                      </td>
-
-                      {/* Balance */}
+                      {/* Invoice Amount (larger bold) */}
                       <td style={{
                         padding: '5px 12px',
                         textAlign: 'right',
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 900,
-                        fontSize: '0.94rem',
+                        fontSize: '1.05rem',
+                        letterSpacing: '-0.01em',
+                        color: 'var(--text-primary)'
+                      }}>
+                        {rr.invoiceAmount != null ? formatMoney(rr.invoiceAmount) : ''}
+                      </td>
+
+                      {/* Payment (larger bold) */}
+                      <td
+                        title={rr.paymentCode > 0 ? `${rr.paymentDate}${rr.detail ? ` — ${rr.detail}` : ''}` : 'No payment recorded'}
+                        style={{
+                          padding: '5px 12px',
+                          textAlign: 'right',
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 900,
+                          fontSize: '1.05rem',
+                          letterSpacing: '-0.01em',
+                          color: rr.paymentAmount > 0 ? '#10b981' : 'var(--text-muted)'
+                        }}
+                      >
+                        {formatMoney(rr.paymentAmount)}
+                      </td>
+
+                      {/* Balance (larger bold) */}
+                      <td style={{
+                        padding: '5px 12px',
+                        textAlign: 'right',
+                        fontFamily: 'var(--font-mono)',
+                        fontWeight: 900,
+                        fontSize: '1.08rem',
+                        letterSpacing: '-0.01em',
                         color: balColor
                       }}>
                         {rr.balance < 0 ? `-${formatMoney(Math.abs(rr.balance))}` : formatMoney(rr.balance)}
