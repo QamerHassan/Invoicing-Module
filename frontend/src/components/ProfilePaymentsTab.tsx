@@ -83,6 +83,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
   // Bottom Report state (read-only, all owners & all months by default)
   const [reportRows, setReportRows] = useState<ProfilePaymentReportRowDto[]>([]);
   const [reportLoading, setReportLoading] = useState(false);
+  const [reportBalanceFilter, setReportBalanceFilter] = useState<'all' | 'pending'>('all');
 
   useEffect(() => {
     if (groupOwners && groupOwners.length > 0) {
@@ -355,13 +356,36 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
     }, 0);
   }, [rows]);
 
+  const filteredReportRows = useMemo(() => {
+    if (reportBalanceFilter === 'all') {
+      return reportRows;
+    }
+
+    // Track ending balance per (Owner, Month) so $0.00 settled months (single or multi-payment) are excluded
+    const monthEndBalance = new Map<string, number>();
+    for (const rr of reportRows) {
+      monthEndBalance.set(`${rr.prfgrpOwnCode}_${rr.monthYear}`, rr.balance);
+    }
+
+    const filtered = reportRows.filter(rr => {
+      const endBal = monthEndBalance.get(`${rr.prfgrpOwnCode}_${rr.monthYear}`) ?? rr.balance;
+      return Math.abs(endBal) >= 0.01 && Math.abs(rr.balance) >= 0.01;
+    });
+
+    // Recompute first-row owner name visibility for the filtered list
+    return filtered.map((rr, idx) => ({
+      ...rr,
+      showOwnerName: idx === 0 || filtered[idx - 1].prfgrpOwnCode !== rr.prfgrpOwnCode
+    }));
+  }, [reportRows, reportBalanceFilter]);
+
   const totalReportInvoice = useMemo(() => {
-    return reportRows.reduce((sum, r) => sum + (r.invoiceAmount ?? 0), 0);
-  }, [reportRows]);
+    return filteredReportRows.reduce((sum, r) => sum + (r.invoiceAmount ?? 0), 0);
+  }, [filteredReportRows]);
 
   const totalReportPayment = useMemo(() => {
-    return reportRows.reduce((sum, r) => sum + (r.paymentAmount || 0), 0);
-  }, [reportRows]);
+    return filteredReportRows.reduce((sum, r) => sum + (r.paymentAmount || 0), 0);
+  }, [filteredReportRows]);
 
   const totalReportBalance = useMemo(() => {
     return totalReportInvoice - totalReportPayment;
@@ -975,6 +999,48 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {/* All / Pending Balance Filter Dropdown */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              background: 'var(--bg-base)',
+              border: '1.5px solid var(--border-medium, var(--border-subtle))',
+              borderRadius: '7px',
+              padding: '0 10px',
+              height: '38px',
+              boxSizing: 'border-box'
+            }}>
+              <span style={{
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                color: 'var(--text-muted)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                whiteSpace: 'nowrap'
+              }}>
+                Balance:
+              </span>
+              <select
+                value={reportBalanceFilter}
+                onChange={e => setReportBalanceFilter(e.target.value as 'all' | 'pending')}
+                title="Filter Report by All balances or Pending (non-zero) balances"
+                style={{
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  color: reportBalanceFilter === 'pending' ? '#b45309' : 'var(--text-primary)',
+                  fontSize: '0.86rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  paddingRight: '4px'
+                }}
+              >
+                <option value="all">All</option>
+                <option value="pending">Pending Balance</option>
+              </select>
+            </div>
+
             {/* Total Invoice KPI Badge (Excel Sheet View style) */}
             <div style={{
               display: 'inline-flex',
@@ -1091,9 +1157,11 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
             <div style={{ padding: '1.25rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
               Loading report...
             </div>
-          ) : reportRows.length === 0 ? (
+          ) : filteredReportRows.length === 0 ? (
             <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              No profile invoice or payment records found.
+              {reportBalanceFilter === 'pending'
+                ? 'No pending balance records found (all balances settled).'
+                : 'No profile invoice or payment records found.'}
             </div>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem', textAlign: 'left' }}>
@@ -1114,7 +1182,7 @@ export const ProfilePaymentsTab: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody>
-                {reportRows.map((rr, idx) => {
+                {filteredReportRows.map((rr, idx) => {
                   const balColor = rr.balance < 0 ? '#dc2626' : rr.balance === 0 ? '#065f46' : '#b45309';
                   const topBorder = rr.showOwnerName && idx > 0
                     ? '2px solid var(--border-medium, var(--border-subtle))'
