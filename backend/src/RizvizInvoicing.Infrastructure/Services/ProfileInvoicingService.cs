@@ -1,4 +1,3 @@
-
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -28,6 +27,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime CachedAt, List<ProfileInvoiceProcessedProfileDto> Data)> _processedProfilesCache = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime CachedAt, ProfileInvoiceUnprocessedResult Data)> _unprocessedInvoicesCache = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime CachedAt, bool IsFinalized)> _finalizedMonthsCache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int OwnerCode, string Month), (DateTime CachedAt, decimal TotalInvoice)> _paymentReportFallbackTotalsCache = new();
 
     private static DateTime _lookupCacheExpiry = DateTime.MinValue;
     private static Dictionary<int, string>? _cachedStacks;
@@ -41,6 +41,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
         _processedProfilesCache.Clear();
         _unprocessedInvoicesCache.Clear();
         _finalizedMonthsCache.Clear();
+        _paymentReportFallbackTotalsCache.Clear();
     }
 
     private async Task EnsureProfileLookupsCachedAsync(DbConnection conn, CancellationToken ct)
@@ -5892,6 +5893,93 @@ public class ProfileInvoicingService : IProfileInvoicingService
                 {
                     totalsByOwnerMonth[(oCode, mStr)] = invAmt;
                 }
+            }
+        }
+
+        // 1b. Also include ALL processed (OwnerCode, Month) from dbo.Profile_invoicing (is_processed = 1)
+        //     not yet saved in dbo.profile_total_invoices (e.g. legacy processed months shown in Processed & Email).
+        var missingProcessedKeys = new List<(int OwnerCode, string Month)>();
+        using (var procCmd = conn.CreateCommand())
+        {
+            string procSql = @"
+                SELECT DISTINCT
+                    COALESCE(NULLIF(pi.prfgrp_own_code, 0), pi.prfown_code) AS owner_code,
+                    REPLACE(RTRIM(pi.invoice_month), '-', '') AS clean_month
+                FROM dbo.Profile_invoicing pi
+                WHERE ISNULL(pi.is_processed, 0) = 1
+                  AND COALESCE(NULLIF(pi.prfgrp_own_code, 0), pi.prfown_code) > 0";
+
+            if (!string.IsNullOrWhiteSpace(cleanFilterMonth))
+            {
+                procSql += " AND (REPLACE(RTRIM(pi.invoice_month), '-', '') = @m OR RTRIM(pi.invoice_month) = @m)";
+                procCmd.Parameters.Add(Param("@m", cleanFilterMonth));
+            }
+            if (prfgrpOwnCode.HasValue && prfgrpOwnCode.Value > 0)
+            {
+                procSql += " AND (pi.prfgrp_own_code = @grpOwn OR pi.prfown_code = @grpOwn)";
+                procCmd.Parameters.Add(Param("@grpOwn", prfgrpOwnCode.Value));
+            }
+
+            procCmd.CommandText = procSql;
+            using var pRdr = await procCmd.ExecuteReaderAsync(ct);
+            while (await pRdr.ReadAsync(ct))
+            {
+                int oCode = Convert.ToInt32(pRdr.GetValue(0));
+                string mStr = pRdr.IsDBNull(1) ? "" : pRdr.GetString(1).Trim().ToUpperInvariant();
+                if (oCode > 0 && !string.IsNullOrEmpty(mStr) && !totalsByOwnerMonth.ContainsKey((oCode, mStr)))
+                {
+                    missingProcessedKeys.Add((oCode, mStr));
+                }
+            }
+        }
+
+        foreach (var missingKey in missingProcessedKeys)
+        {
+            if (totalsByOwnerMonth.ContainsKey(missingKey))
+                continue;
+
+            // Fast path 1: check _processedProfilesCache if that month is already cached
+            if (_processedProfilesCache.TryGetValue($"{missingKey.Month}_0", out var cachedProcMonth)
+                && (DateTime.UtcNow - cachedProcMonth.CachedAt).TotalMinutes < 60)
+            {
+                var matched = cachedProcMonth.Data.FirstOrDefault(p => p.OwnerCode == missingKey.OwnerCode);
+                if (matched != null)
+                {
+                    totalsByOwnerMonth[missingKey] = matched.TotalInvoice;
+                    continue;
+                }
+            }
+
+            // Fast path 2: check _paymentReportFallbackTotalsCache
+            if (_paymentReportFallbackTotalsCache.TryGetValue(missingKey, out var cachedFallback)
+                && (DateTime.UtcNow - cachedFallback.CachedAt).TotalMinutes < 60)
+            {
+                totalsByOwnerMonth[missingKey] = cachedFallback.TotalInvoice;
+                continue;
+            }
+
+            // Exact Excel-Sheet-View fallback (matches Processed & Email tab 1:1)
+            try
+            {
+                var view = await GetExcelViewAsync(
+                    missingKey.OwnerCode,
+                    missingKey.Month,
+                    processedOnly: false,
+                    specificOwnerCode: null,
+                    ct: ct);
+
+                decimal normalizedOtherSum = view.Rows
+                    .Where(r => r.RowType != "Blank" && r.RowType != "StackHeader" && r.RowType != "ProjectHeader"
+                                && r.IsIncluded == true && r.OtherCharge.HasValue && r.OtherCharge.Value > 0)
+                    .Sum(r => r.OtherCharge!.Value);
+                decimal normalizedTotalInvoice = view.ActualChargesSum + normalizedOtherSum;
+
+                totalsByOwnerMonth[missingKey] = normalizedTotalInvoice;
+                _paymentReportFallbackTotalsCache[missingKey] = (DateTime.UtcNow, normalizedTotalInvoice);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Payment report fallback warning for {missingKey.OwnerCode}/{missingKey.Month}: {ex.Message}");
             }
         }
 
