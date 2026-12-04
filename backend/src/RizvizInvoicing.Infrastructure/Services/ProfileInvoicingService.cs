@@ -3925,7 +3925,17 @@ public class ProfileInvoicingService : IProfileInvoicingService
                 FROM dbo.Profile_invoicing pi
                 WHERE (pi.prfown_code = @own OR (pi.prfgrp_own_code = @own AND NOT EXISTS (SELECT 1 FROM dbo.Profile_invoicing x WHERE x.prfown_code = @own AND REPLACE(RTRIM(x.invoice_month), '-', '') = @m)))
                   AND REPLACE(RTRIM(pi.invoice_month), '-', '') = @m
-                  AND (pi.is_processed = 0 OR pi.is_processed IS NULL)";
+                  AND (pi.is_processed = 0 OR pi.is_processed IS NULL)
+                  AND (
+                      ISNULL(pi.to_be_discussed, 0) = 0
+                      OR NOT EXISTS (
+                          SELECT 1
+                          FROM dbo.Profile_invoicing p_proc
+                          WHERE p_proc.prfgrp_own_code = pi.prfgrp_own_code
+                            AND REPLACE(RTRIM(p_proc.invoice_month), '-', '') = @m
+                            AND p_proc.is_processed = 1
+                      )
+                  )";
             cmd.Parameters.Add(new SqlParameter("@own", ownerCode));
             cmd.Parameters.Add(new SqlParameter("@m", cleanMonth));
 
@@ -4012,6 +4022,16 @@ public class ProfileInvoicingService : IProfileInvoicingService
                 WHERE (REPLACE(RTRIM(pi.invoice_month), '-', '') = @m OR RTRIM(pi.invoice_month) = @m)
                   AND (pi.is_processed = 0 OR pi.is_processed IS NULL)
                   AND pi.prfgrp_own_code IS NOT NULL AND pi.prfgrp_own_code > 0
+                  AND (
+                      ISNULL(pi.to_be_discussed, 0) = 0
+                      OR NOT EXISTS (
+                          SELECT 1
+                          FROM dbo.Profile_invoicing p_proc
+                          WHERE p_proc.prfgrp_own_code = pi.prfgrp_own_code
+                            AND (REPLACE(RTRIM(p_proc.invoice_month), '-', '') = @m OR RTRIM(p_proc.invoice_month) = @m)
+                            AND p_proc.is_processed = 1
+                      )
+                  )
                 GROUP BY pi.prfgrp_own_code, pi.invoice_month
             ),
             -- ── Source-table rows (company + interview + recurring) ────────────────
@@ -4660,6 +4680,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
             }
         }
 
+        if (updatedCount > 0) InvalidateProcessedProfilesCache();
         return (true, $"Marked {updatedCount} invoice(s) for discussion.", updatedCount);
     }
 
@@ -4733,6 +4754,7 @@ public class ProfileInvoicingService : IProfileInvoicingService
             updatedCount++;
         }
 
+        if (updatedCount > 0) InvalidateProcessedProfilesCache();
         return (true, $"Removed {updatedCount} invoice(s) from To Be Discussed.", updatedCount);
     }
 
